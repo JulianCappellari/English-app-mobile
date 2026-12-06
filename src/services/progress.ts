@@ -1,0 +1,101 @@
+import { promptKey, sourceFor } from '../domain/bank';
+import { retryKey, reviewWord, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
+import type { Direction, Exercise } from '../domain/types';
+import { countAnswer, type Attempt, type State } from './storage';
+
+export const newAttemptId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
+export const skillKey = (topicId: string, direction: Direction) => `${topicId}:${direction}`;
+export const dictationKey = (exercise: Exercise) => promptKey(exercise, 'en-es').replace(/^en-es:/, 'dictation:');
+
+export interface TranslationResult {
+  attempt: Attempt;
+  exercise: Exercise;
+  answer: string;
+  best: string;
+  target?: Retry;
+  personalVariant?: boolean;
+  selfRating?: Outcome;
+  cue?: Retry['cue'];
+}
+
+export function recordTranslation(state: State, result: TranslationResult): Partial<State> {
+  const { attempt, exercise, answer, best, target, personalVariant, selfRating, cue } = result;
+  if (state.attempts.some((saved) => saved.id === attempt.id)) return {};
+  const { at, direction, outcome, topicId, focus } = attempt;
+  const counts = countAnswer(state, new Date(at));
+  const skill = skillKey(topicId, direction);
+  const key = promptKey(exercise, direction);
+  const variantKey = `${exercise.id}:${direction}`;
+  const next: Partial<State> = {
+    ...counts,
+    seen: state.seen.includes(key) ? state.seen : [...state.seen, key],
+    attempts: [attempt, ...state.attempts].slice(0, 250),
+  };
+  if (personalVariant) {
+    const known = state.accepted[variantKey] ?? [];
+    const variant = answer.trim().slice(0, 600);
+    if (!known.includes(variant)) next.accepted = { ...state.accepted, [variantKey]: [...known, variant].slice(-8) };
+  }
+  const feedback = outcome === 'unscored' ? selfRating : outcome;
+  if (!feedback) return next;
+  const retry = target ?? { topicId, patternId: exercise.patternId, direction, focus, cue, after: 0 };
+  if (outcome !== 'unscored') {
+    next.skills = { ...state.skills, [topicId]: updateSkill(state.skills[topicId], outcome, at) };
+    next.directionSkills = { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], outcome, at) };
+  }
+  if (outcome !== 'unscored' || feedback !== 'right') {
+    next.retries = updateRetries(state.retries, retry, feedback, target ? state.answered : counts.answered, at);
+  }
+  if (feedback !== 'right') {
+    next.mistakes = [{
+      id: attempt.id, at, topicId, patternId: retry.patternId, direction, focus, cue: retry.cue,
+      prompt: sourceFor(exercise, direction), answer: answer.slice(0, 600), best: best.slice(0, 1500),
+    }, ...state.mistakes].slice(0, 40);
+  }
+  return next;
+}
+
+export function reviewForMistake(state: State, mistake: State['mistakes'][number]): Retry {
+  const target: Retry = {
+    topicId: mistake.topicId,
+    patternId: mistake.patternId ?? `${mistake.topicId}.curated`,
+    direction: mistake.direction,
+    focus: mistake.focus,
+    cue: mistake.cue,
+    after: state.answered,
+  };
+  return state.retries.find((item) => retryKey(item) === retryKey(target)) ?? target;
+}
+
+export function recordWord(state: State, cardId: string, attempt: Attempt): Partial<State> {
+  if (attempt.outcome === 'unscored' || state.attempts.some((saved) => saved.id === attempt.id)) return {};
+  const previous = state.words[cardId];
+  // Un acierto adelantado cuenta como práctica, pero aún no mide retención al vencer.
+  const card = attempt.outcome === 'right' && previous && previous.due > attempt.at ? previous : reviewWord(previous, attempt.outcome, attempt.at);
+  return {
+    ...countAnswer(state, new Date(attempt.at)),
+    words: { ...state.words, [cardId]: card },
+    attempts: [attempt, ...state.attempts].slice(0, 250),
+  };
+}
+
+export function recordDictation(state: State, exercise: Exercise, attempt: Attempt): Partial<State> {
+  if (state.attempts.some((saved) => saved.id === attempt.id)) return {};
+  const key = dictationKey(exercise);
+  return {
+    ...countAnswer(state, new Date(attempt.at)),
+    seen: state.seen.includes(key) ? state.seen : [...state.seen, key],
+    attempts: [attempt, ...state.attempts].slice(0, 250),
+  };
+}
+
+export function recordExam(state: State, attempt: Attempt): Partial<State> {
+  if (attempt.outcome === 'unscored' || state.attempts.some((saved) => saved.id === attempt.id)) return {};
+  const skill = skillKey(attempt.topicId, attempt.direction);
+  return {
+    ...countAnswer(state, new Date(attempt.at)),
+    attempts: [attempt, ...state.attempts].slice(0, 250),
+    skills: { ...state.skills, [attempt.topicId]: updateSkill(state.skills[attempt.topicId], attempt.outcome, attempt.at) },
+    directionSkills: { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], attempt.outcome, attempt.at) },
+  };
+}

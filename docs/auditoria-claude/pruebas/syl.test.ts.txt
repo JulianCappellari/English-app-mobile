@@ -1,0 +1,11 @@
+import { test } from 'vitest';
+import { nextExercise, curatedFor, textsFor, TOPIC_IDS } from '../src/domain/bank';
+import { pronounce } from '../src/domain/pronounce';
+test('syl', () => {
+  const all = new Map<string,string>(); const seen = new Set<string>();
+  for (const t of TOPIC_IDS) { for (const e of [...curatedFor(t), ...textsFor(t)]) all.set(e.en[0], t); for (let i=0;i<4000;i++){ const e=nextExercise(t, seen, i*104729+7); seen.add(e.id); all.set(e.en[0], t);} }
+  const items: [string, RegExp][] = [['unless',/\bunless\b/i],['2nd cond con could',/^If .*\bcould\b|\bcould\b.*\bif\b/i],['How long have',/How long (have|has)/i],['as...as',/\bas \w+ as\b/i],['much/far + comparativo',/\b(much|far) (better|worse|more|\w+er)\b/i],['too much/many',/\btoo (much|many)\b/i],['whose',/\bwhose\b/i],['which relativo',/\w which \w/i],['where relativo',/(place|house|city|town|restaurant|shop|street|park) where/i],['towards/past/round',/\b(towards|past the|round the)\b/i],['bite/sting',/\b(bite|bites|bit|sting|stings|stung)\b/i],['plural irregular (mice/sheep/deer/fish)',/\b(mice|sheep|deer|fish)\b/i],['mustn\'t',/must not|mustn't/i],["don't have to",/(do|does) not have to|(don't|doesn't) have to/i],['Shall I/we',/\bShall (I|we)\b/i],['be born',/\b(was|were) born\b/i],['married to',/married to/i],['fit/suit',/\b(fits?|suits?)\b/i]];
+  console.log('frases totales muestreadas', all.size);
+  for (const [n,r] of items) { const m=[...all.keys()].filter(s=>r.test(s)); console.log(String(m.length).padStart(6), n, m.length<4 ? JSON.stringify(m) : ''); }
+  for (const s of ['give up','turn off','receipt','chemistry','born','work','word','four','fall','divorced','muscles','island']) console.log(s,'=>',pronounce(s).natural);
+});

@@ -1,0 +1,92 @@
+import { CURATED, TEXTS } from '../content/curated';
+import { TOPICS } from '../content/topics';
+import { UNIT_PATTERNS } from './generator/units';
+import { SPECIAL_PATTERNS } from './generator/special';
+import { VOCAB_PATTERNS } from './generator/vocab';
+import { CONNECTOR_PATTERNS } from './generator/connectors';
+import { BASIC_PATTERNS } from './generator/basics';
+import type { Pattern } from './generator/helpers';
+import { enumerate, hash, pick, seeded, type Rng } from './rng';
+import type { Direction, Exercise } from './types';
+import { englishVariants, spanishVariants } from './variants';
+
+const PATTERNS: Record<string, Pattern[]> = {};
+for (const source of [UNIT_PATTERNS, SPECIAL_PATTERNS, VOCAB_PATTERNS, CONNECTOR_PATTERNS, BASIC_PATTERNS]) {
+  for (const [topic, list] of Object.entries(source)) PATTERNS[topic] = [...(PATTERNS[topic] ?? []), ...list];
+}
+
+const make = (topicId: string, patternId: string, kind: Exercise['kind'], en: string[], es: string[], tip?: string, pastRead?: boolean, hint?: string): Exercise => {
+  const english = kind === 'text' ? [...new Set(en)] : englishVariants(topicId, en);
+  return { id: hash(english[0]), topicId, patternId, kind, en: english, es: kind === 'text' ? [...new Set(es)] : spanishVariants(es), tip, pastRead, hint };
+};
+
+export const curatedFor = (topicId: string): Exercise[] =>
+  (CURATED[topicId] ?? '').trim().split('\n').filter(Boolean).map((line) => {
+    const [en, ...es] = line.split('|').map((x) => x.trim());
+    return make(topicId, `${topicId}.curated`, 'sentence', en.split('~').map((x) => x.trim()), es);
+  });
+
+export const textsFor = (topicId?: string): Exercise[] =>
+  TEXTS.filter(([t]) => !topicId || t === topicId).map(([t, en, ...es]) => make(t, `${t}.text`, 'text', [en], es));
+
+/** Una réplica de una conversación se corrige y se guarda igual que cualquier frase del tema. */
+export const lineExercise = (topicId: string, line: { en: string[]; es: string }): Exercise =>
+  make(topicId, `${topicId}.curated`, 'sentence', line.en, [line.es]);
+
+export const patternCount = (topicId: string) => PATTERNS[topicId]?.length ?? 0;
+
+export function fromPattern(topicId: string, index: number, rng: Rng): Exercise {
+  const draft = PATTERNS[topicId][index](rng);
+  return make(topicId, `${topicId}.${index}`, 'sentence', draft.en, draft.es, draft.tip, draft.pastRead, draft.hint);
+}
+
+export const sourceFor = (exercise: Exercise, direction: Direction) => (direction === 'en-es' ? exercise.en : exercise.es)[0];
+export function promptKey(exercise: Exercise, direction: Direction): string {
+  const source = sourceFor(exercise, direction).normalize('NFC').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  return `${direction}:${source.length.toString(36)}:${hash(source)}`;
+}
+export const promptSeen = (exercise: Exercise, direction: Direction, seen: ReadonlySet<string>) =>
+  seen.has(exercise.id) || seen.has(promptKey(exercise, direction));
+
+interface ExerciseOptions {
+  direction?: Direction;
+  patternId?: string;
+  matches?: (exercise: Exercise) => boolean;
+  previousId?: string;
+}
+
+/** Busca material nuevo y verifica el agotamiento real de cada patrón si el muestreo rápido falla. */
+export function findFreshExercise(topicId: string, seen: ReadonlySet<string>, seed: number, options: ExerciseOptions = {}): Exercise | undefined {
+  const { direction, patternId, matches = () => true, previousId } = options;
+  const rng = seeded(seed);
+  const indices = Array.from({ length: patternCount(topicId) }, (_, i) => i)
+    .filter((i) => !patternId || patternId === `${topicId}.${i}`);
+  const fresh = (exercise: Exercise) => exercise.id !== previousId && matches(exercise) &&
+    !(direction ? promptSeen(exercise, direction, seen) : seen.has(exercise.id));
+  const curated = curatedFor(topicId).filter((item) => (!patternId || item.patternId === patternId) && fresh(item));
+
+  if (curated.length && (!indices.length || rng() < 0.3)) return pick(rng, curated);
+  for (let attempt = 0; attempt < 40 && indices.length; attempt++) {
+    const exercise = fromPattern(topicId, pick(rng, indices), rng);
+    if (fresh(exercise)) return exercise;
+  }
+  if (curated.length) return pick(rng, curated);
+  for (const index of indices) {
+    for (const exercise of enumerate((choice) => fromPattern(topicId, index, choice))) {
+      if (fresh(exercise)) return exercise;
+    }
+  }
+  return undefined;
+}
+
+export function nextExercise(topicId: string, seen: ReadonlySet<string>, seed: number, patternId?: string, options: ExerciseOptions = {}): Exercise {
+  const fresh = findFreshExercise(topicId, seen, seed, { ...options, patternId }) ??
+    (patternId ? findFreshExercise(topicId, seen, seed, options) : undefined);
+  if (fresh) return fresh;
+  const rng = seeded(seed);
+  const curated = curatedFor(topicId).filter((exercise) => exercise.id !== options.previousId);
+  if (curated.length) return pick(rng, curated);
+  return fromPattern(topicId, 0, rng);
+}
+
+export const TOPIC_IDS = TOPICS.map((t) => t.id);

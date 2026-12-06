@@ -1,0 +1,90 @@
+import type { Rng } from './rng';
+import type { IssueType } from './correct';
+import type { Direction } from './types';
+
+/** Dominio por tema: estimación bayesiana (Beta) con olvido, para priorizar lo flojo. */
+export interface Skill { hits: number; misses: number; seen: number; lastAt: number }
+export interface Retry {
+  topicId: string;
+  patternId: string;
+  after: number;
+  direction?: Direction;
+  focus?: IssueType;
+  cue?: 'negation';
+  dueAt?: number;
+  stage?: number;
+}
+export interface WordCard { ease: number; interval: number; reps: number; due: number }
+
+export type Outcome = 'right' | 'close' | 'wrong';
+const DECAY = 0.92;
+const DAY = 86_400_000;
+
+export const mastery = (s?: Skill) => (s ? (s.hits + 1) / (s.hits + s.misses + 2) : 0);
+
+/** El dominio que no se usa vuelve de a poco hacia "no sé" (0,5). */
+export const retention = (s: Skill | undefined, now: number) =>
+  s ? 0.5 + (mastery(s) - 0.5) * Math.exp(-Math.max(0, now - s.lastAt) / (90 * DAY)) : 0;
+
+export function updateSkill(skill: Skill | undefined, outcome: Outcome, now: number): Skill {
+  const s = skill ?? { hits: 0, misses: 0, seen: 0, lastAt: 0 };
+  const gain = outcome === 'right' ? 1 : outcome === 'close' ? 0.5 : 0;
+  return { hits: s.hits * DECAY + gain, misses: s.misses * DECAY + (1 - gain), seen: s.seen + 1, lastAt: now };
+}
+
+/** Elige el próximo tema: debilidad + tiempo sin verlo + novedad, sin repetir el anterior. */
+export function chooseTopic(topicIds: string[], skills: Record<string, Skill>, previous: string | undefined, now: number, rng: Rng): string {
+  const pool = topicIds.length > 1 ? topicIds.filter((id) => id !== previous) : topicIds;
+  const weights = pool.map((id) => {
+    const s = skills[id];
+    if (!s) return 1.6;
+    const weakness = 1 - retention(s, now);
+    const staleness = Math.min((now - s.lastAt) / (3 * DAY), 1);
+    return 0.15 + weakness * weakness * 4 + staleness;
+  });
+  let roll = rng() * weights.reduce((a, b) => a + b, 0);
+  return pool.find((_, i) => (roll -= weights[i]) <= 0) ?? pool[pool.length - 1];
+}
+
+/** Un error vuelve unas consignas después, con la misma estructura y palabras nuevas. */
+export const scheduleRetry = (queue: Retry[], topicId: string, patternId: string, answered: number): Retry[] =>
+  [...queue.filter((r) => r.patternId !== patternId), { topicId, patternId, after: answered + 4 }].slice(-20);
+
+export const retryKey = (retry: Retry) => `${retry.patternId}/${retry.direction ?? ''}/${retry.focus ?? ''}/${retry.cue ?? ''}`;
+export const retryDue = (retry: Retry, answered: number, now: number) =>
+  retry.after <= answered || (retry.dueAt !== undefined && retry.dueAt <= now);
+export const dueRetry = (queue: Retry[], answered: number, topicIds: string[], now = Date.now(), direction?: Direction) =>
+  queue.find((r) => retryDue(r, answered, now) && topicIds.includes(r.topicId) && (!direction || !r.direction || r.direction === direction));
+
+export function updateRetries(queue: Retry[], target: Retry, outcome: Outcome, answered: number, now: number): Retry[] {
+  const key = retryKey(target);
+  const existing = queue.find((retry) => retryKey(retry) === key);
+  const others = queue.filter((retry) => retryKey(retry) !== key);
+  if (outcome !== 'right') {
+    return [...others, { ...target, stage: 0, after: answered + 4, dueAt: now + DAY }].slice(-40);
+  }
+  if (!existing || !retryDue(existing, answered, now)) return queue;
+  const stage = (existing.stage ?? 0) + 1;
+  if (stage >= 3) return others;
+  return [...others, { ...target, stage, after: Number.MAX_SAFE_INTEGER, dueAt: now + (stage === 1 ? 3 : 7) * DAY }];
+}
+
+/** Repetición espaciada (variante de SM-2) para palabras sueltas. */
+export function reviewWord(card: WordCard | undefined, outcome: Outcome, now: number): WordCard {
+  const c = card ?? { ease: 2.5, interval: 0, reps: 0, due: 0 };
+  if (outcome === 'wrong') return { ease: Math.max(1.3, c.ease - 0.2), interval: 0, reps: 0, due: now + 10 * 60_000 };
+  if (outcome === 'close') return { ...c, ease: Math.max(1.3, c.ease - 0.1), due: now + 10 * 60_000 };
+  const ease = Math.min(3, c.ease + 0.05);
+  const interval = c.reps === 0 ? 1 : c.reps === 1 ? 3 : Math.min(365, Math.round(c.interval * ease));
+  return { ease, interval, reps: c.reps + 1, due: now + interval * DAY };
+}
+
+/** Primero lo vencido (más atrasado antes), después palabras nuevas, al final lo más próximo. */
+export function nextWord<T extends { id: string }>(words: T[], cards: Record<string, WordCard>, previous: string | undefined, now: number, rng: Rng): T {
+  const pool = words.length > 1 ? words.filter((w) => w.id !== previous) : words;
+  const due = pool.filter((w) => cards[w.id] && cards[w.id].due <= now).sort((a, b) => cards[a.id].due - cards[b.id].due);
+  if (due.length) return due[0];
+  const fresh = pool.filter((w) => !cards[w.id]);
+  if (fresh.length) return fresh[Math.floor(rng() * fresh.length)];
+  return [...pool].sort((a, b) => cards[a.id].due - cards[b.id].due)[0];
+}

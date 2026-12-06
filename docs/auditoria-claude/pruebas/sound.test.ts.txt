@@ -1,0 +1,41 @@
+import { test } from 'vitest';
+import { pronounce, soundOf } from '../src/domain/pronounce';
+import { mastery, updateSkill, chooseTopic, reviewWord } from '../src/domain/scheduler';
+import { sanitize, countAnswer, initialState } from '../src/services/storage';
+import { WORDS } from '../src/content/words';
+import { TOPICS } from '../src/content/topics';
+import { DICTIONARY } from '../src/content/pronunciation';
+import { CURATED, TEXTS } from '../src/content/curated';
+
+test('pron', () => {
+  for (const s of ['I read a book yesterday.','I have read it.','She has lived there.','I used to play tennis.','I use to go.','Did you use to swim?','We want to watched','I live here. It is a live show.','He turned off the light.','Wake up!','I can swim.','I can’t swim.','but cut cat hat hut','ship sheep','bad bed','work walk','The apple','an hour','The university','I have to go.','They have to-morrow','What do you do?','She is going to London.','He wound the clock','close the door','It is close','Is it near?','I will separate them','separate rooms','houses','changes','watches','goes','does','stopped','wanted','studied','tried','used','closed','laughed','washed'])
+    console.log(s.padEnd(34), '=>', pronounce(s).natural);
+  console.log('diccionario', Object.keys(DICTIONARY).length);
+  const vocab = new Set<string>();
+  const text = JSON.stringify([CURATED, TEXTS, WORDS.map(w=>(w as any).en), WORDS.map(w=>(w as any).example)]);
+  (text.match(/[A-Za-z']{2,}/g) ?? []).forEach(w=>vocab.add(w));
+  const mono = Object.entries(DICTIONARY).filter(([,v])=>!/[áéíóú]/.test(v)).length;
+  console.log('entradas sin tilde de acento', mono);
+});
+
+test('words', () => {
+  console.log('palabras', WORDS.length, 'campos', Object.keys(WORDS[0]).join(','));
+  console.log(JSON.stringify(WORDS.slice(0,2)));
+  console.log('temas', TOPICS.length, Object.keys(TOPICS[0]).join(','));
+});
+
+test('sched', () => {
+  let s: any; const now = Date.now();
+  for (let i=0;i<5;i++) s = updateSkill(s,'right',now);
+  console.log('5 aciertos => dominio', mastery(s).toFixed(2));
+  for (let i=0;i<50;i++) s = updateSkill(s,'right',now);
+  console.log('55 aciertos => dominio', mastery(s).toFixed(2), 'tras 6 meses igual:', mastery({...s,lastAt:0}).toFixed(2));
+  let c: any; const iv:number[]=[];
+  for (let i=0;i<8;i++){ c = reviewWord(c,'right',now); iv.push(c.interval); }
+  console.log('intervalos palabras', iv.join(','));
+  const bad = sanitize({version:1, skills:{zzz:{hits:0,misses:9,seen:9,lastAt:0}}, mistakes:[null], goal:-5, today:{}, streak:{}});
+  console.log('respaldo dañado aceptado:', JSON.stringify(bad).slice(0,300));
+  console.log('contar con streak vacío', JSON.stringify(countAnswer(bad)));
+  const a = countAnswer(initialState(), new Date(2026,11,6,23,59));
+  console.log(JSON.stringify(a));
+});

@@ -1,0 +1,115 @@
+{
+  "suite_version": "2.3.2",
+  "project_type": "web-app",
+  "experience_mode": "product",
+  "capabilities": {
+    "has_ui": true,
+    "has_api_or_storage": true,
+    "creative_showcase": false,
+    "uses_gsap_plugins": false,
+    "uses_webgl": false,
+    "has_generated_assets": false,
+    "has_narrative_motion": false,
+    "selects_component_base": false
+  },
+  "skills_read": [
+    {
+      "name": "project-architect",
+      "references": [
+        "workflow-and-gates.md",
+        "routing.md",
+        "security-and-autonomy.md"
+      ]
+    },
+    {
+      "name": "product-engineering",
+      "references": [
+        "product-and-mvp.md"
+      ]
+    },
+    {
+      "name": "premium-ux-ui",
+      "references": [
+        "design-principles.md",
+        "creative-quality-bar.md"
+      ]
+    },
+    {
+      "name": "quality-security",
+      "references": [
+        "verification-gates.md",
+        "security-review.md",
+        "visual-acceptance.md",
+        "performance-gates.md"
+      ]
+    }
+  ],
+  "artifacts": {
+    "product": "docs/PRODUCT.md"
+  },
+  "decisions": {
+    "stack": "PWA React+TS+Vite sin backend",
+    "art_direction": "Cuaderno del profesor: tinta azul para el alumno, roja para corregir"
+  },
+  "scope_exclusions": [
+    "La app personal usa almacenamiento local, sin cuentas ni autorización entre usuarios. La corrección IA opcional usa el proveedor externo."
+  ],
+  "checks": [
+    {
+      "name": "build",
+      "status": "PASS",
+      "evidence": "npm run build (tsc + Vite) tras T-005"
+    },
+    {
+      "name": "tests",
+      "status": "PASS",
+      "evidence": "npm test: 110/110 tras T-008 (conversaciones)"
+    },
+    {
+      "name": "content",
+      "status": "PASS",
+      "evidence": "T-005: las respuestas modelo y variantes de los ejercicios nuevos pasan su propio evaluador; las fichas tienen pronunciación. Revisión humana pendiente."
+    },
+    {
+      "name": "browser",
+      "status": "PASS",
+      "evidence": "T-005, navegador integrado a 375 px: banco inicial, repaso, párrafo, práctica con marcas, importación de texto, detalle y persistencia tras recargar; sin desborde. Offline, otros anchos y carga de archivo .docx desde el selector no se probaron. Verificaciones anteriores (T-003/T-004) no repetidas."
+    },
+    {
+      "name": "visual",
+      "status": "PASS",
+      "evidence": "T-005: capturas a 375 px en modo oscuro de resumen, repaso, detalle y gramática. Modo claro no revisado."
+    },
+    {
+      "name": "storage",
+      "status": "PASS",
+      "evidence": "T-005: pruebas de ida y vuelta, respaldo anterior sin lab y dato alterado rechazado; persistencia tras recargar en el navegador."
+    },
+    {
+      "name": "security-review",
+      "status": "PASS",
+      "evidence": "T-005: sin dependencias nuevas. El .docx se lee como texto con límites de tamaño; el HTML pegado se analiza sin ejecutarse; lo guardado y la salida de IA se validan. npm audit no se volvió a correr."
+    },
+    {
+      "name": "accessibility",
+      "status": "NOT_RUN",
+      "evidence": "Foco por teclado comprobado en recorridos concretos. Pendientes lector de pantalla y auditoría completa."
+    },
+    {
+      "name": "performance",
+      "status": "NOT_RUN",
+      "evidence": "Build tras T-005: 183,26 kB gzip de JS inicial (antes 142), 3,16 kB CSS. Web Vitals pendientes."
+    },
+    {
+      "name": "api",
+      "status": "NOT_RUN",
+      "evidence": "API de Claude simulada; lectura y revisión sin clave real."
+    }
+  ],
+  "limitations": [
+    "Teléfono físico, instalación HTTPS, audio audible y proveedor de IA real pendientes.",
+    "La corrección local usa reglas y variantes conocidas. La guía fonética es aproximada.",
+    "«Mis dificultades»: detección por reglas; capturas y generación de ejemplos con IA sin probar con clave real."
+  ],
+  "verified_on": "2026-12-06"
+}

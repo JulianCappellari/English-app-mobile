@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { curatedFor } from '../src/domain/bank';
+import { review, transcribe } from '../src/services/ai';
+import { dictationKey, recordDictation, recordTranslation, recordWord } from '../src/services/progress';
+import { countAnswer, currentStreak, initialState, parseBackup, sanitize, type Attempt } from '../src/services/storage';
+
+const reply = { transcription: 'Vivo acá', verdict: 'right', corrected: 'Vivo acá.', explanation: [], advice: 'Seguí así.' };
+
+function mockApi(body: object) {
+  const calls: { url: string; body: any; headers: Headers }[] = [];
+  vi.stubGlobal('fetch', async (url: unknown, init: RequestInit) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body as string), headers: new Headers(init.headers) });
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+  return calls;
+}
+const message = (stop: string) => ({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: stop, content: [{ type: 'text', text: JSON.stringify(reply) }], usage: { input_tokens: 1, output_tokens: 1 } });
+const request = { direction: 'en-es' as const, topic: 't', source: 'I live here.', reference: 'Vivo acá.' };
+
+describe('corrección con IA (API simulada)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('envía el trazo como imagen y pide JSON con esquema', async () => {
+    const calls = mockApi(message('end_turn'));
+    await expect(review({ key: 'test-key', model: 'claude-opus-5-5' }, { ...request, image: 'AAAA' })).resolves.toEqual(reply);
+    expect(calls[0].url).toContain('api.anthropic.com/v1/messages');
+    expect(calls[0].body.messages[0].content[0]).toMatchObject({ type: 'image', source: { data: 'AAAA' } });
+    expect(calls[0].body.output_config.format.type).toBe('json_schema');
+    expect(calls[0].body.fallbacks).toBe('default');
+  });
+
+  it('con Haiku no pide fallback', async () => {
+    const calls = mockApi(message('end_turn'));
+    await review({ key: 'test-key', model: 'claude-haiku-5-5' }, { ...request, answer: 'Vivo acá' });
+    expect(calls[0].body.fallbacks).toBeUndefined();
+  });
+
+  it('informa un rechazo en vez de inventar una corrección', async () => {
+    mockApi(message('refusal'));
+    await expect(review({ key: 'test-key', model: 'claude-opus-5-5' }, { ...request, answer: 'x' })).rejects.toThrow('no pudo');
+  });
+  it('transcribe sin mandar el modelo de traducción ni calificar el trazo', async () => {
+    const body = { ...message('end_turn'), content: [{ type: 'text', text: JSON.stringify({ transcription: 'Kiero ayuda', uncertain: true }) }] };
+    const calls = mockApi(body);
+    const config = { key: 'test-key', model: 'claude-haiku-5-5' };
+    await expect(transcribe(config, 'AAAA', 'en-es')).resolves.toEqual({ transcription: 'Kiero ayuda', uncertain: true });
+    expect(calls[0].body.output_config.format.schema.required).toEqual(['transcription', 'uncertain']);
+    expect(calls[0].body.messages[0].content[1].text).not.toContain(request.reference);
+  });
+  it('rechaza correcciones con campos internos del tipo incorrecto', async () => {
+    mockApi({ ...message('end_turn'), content: [{ type: 'text', text: JSON.stringify({ ...reply, explanation: [{ texto: 'error' }] }) }] });
+    await expect(review({ key: 'test-key', model: 'claude-haiku-5-5' }, request)).rejects.toThrow('formato');
+  });
+});
+
+describe('almacenamiento', () => {
+  it('descarta datos dañados', () => {
+    expect(sanitize('basura')).toEqual(initialState());
+    expect(sanitize({ version: 1, seen: 'x', goal: 25, direction: 'otra' })).toMatchObject({ seen: [], goal: 25, direction: 'en-es' });
+  });
+  it('lleva la racha por días consecutivos', () => {
+    let s = initialState();
+    s = { ...s, ...countAnswer(s, new Date(2026, 0, 31)) };
+    s = { ...s, ...countAnswer(s, new Date(2026, 1, 1)) };
+    expect(currentStreak(s, new Date(2026, 1, 1))).toBe(2);
+    expect(currentStreak(s, new Date(2026, 1, 5))).toBe(0);
+  });
+  it('acepta respaldos antiguos y rechaza un respaldo mal formado sin cargarlo', () => {
+    const { attempts, directionSkills, ...former } = initialState();
+    expect(parseBackup({ ...former, answered: 12 })).toMatchObject({ answered: 12, attempts, directionSkills });
+    expect(() => parseBackup({ ...former, goal: 0 })).toThrow('goal');
+    expect(() => parseBackup({ ...former, retries: [null] })).toThrow('retries');
+    expect(sanitize({ ...former, retries: [null], accepted: { 'abc:en-es': 2 } })).toMatchObject({ retries: [], accepted: {} });
+  });
+  it('hace idempotente un intento y conserva los intentos que ya se guardaron', () => {
+    const current = initialState();
+    const [first, second] = curatedFor('u2');
+    const base: Attempt = { id: 'a', at: 100, topicId: 'u2', direction: 'en-es', channel: 'keyboard', outcome: 'wrong', review: false, guided: false };
+    const firstResult = { attempt: base, exercise: first, answer: 'incompleta', best: first.es[0] };
+    const local = { ...current, ...recordTranslation(current, firstResult) };
+    expect(recordTranslation(local, firstResult)).toEqual({});
+    const later = recordTranslation(local, { attempt: { ...base, id: 'b', direction: 'es-en', at: 105 }, exercise: second, answer: 'missing', best: second.en[0] });
+    expect(later.answered).toBe(2);
+    expect(later.mistakes?.map((item) => item.id)).toEqual(['b', 'a']);
+    expect(later.directionSkills?.['u2:en-es'].seen).toBe(1);
+    expect(later.directionSkills?.['u2:es-en'].seen).toBe(1);
+  });
+  it('cuenta práctica de palabras sin afianzarlas por aciertos adelantados', () => {
+    const attempt: Attempt = { id: 'a', at: 100, topicId: 'v-shop', direction: 'es-en', channel: 'word', outcome: 'right', review: false, guided: false };
+    const id = 'v-shop:receipt:es-en';
+    const current = initialState();
+    const first = { ...current, ...recordWord(current, id, attempt) };
+    const next = recordWord(first, id, { ...attempt, id: 'b', at: 110, review: true });
+    expect(next.answered).toBe(2);
+    expect(next.words?.[id]).toEqual(first.words[id]);
+  });
+  it('registra dictado por separado del banco y del dominio de traducción', () => {
+    const exercise = curatedFor('u2')[0];
+    const attempt: Attempt = { id: 'd', at: 100, topicId: 'u2', direction: 'en-es', channel: 'dictation', outcome: 'right', review: false, guided: false };
+    const initial = initialState();
+    const state = { ...initial, ...recordDictation(initial, exercise, attempt) };
+    expect(state.seen).toEqual([dictationKey(exercise)]);
+    expect(state.skills).toEqual({});
+    expect(state.answered).toBe(1);
+    expect(recordDictation(state, exercise, attempt)).toEqual({});
+  });
+});

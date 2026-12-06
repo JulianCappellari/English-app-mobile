@@ -1,0 +1,10 @@
+import { test } from 'vitest';
+import { correct } from '../src/domain/correct';
+import { pronounce } from '../src/domain/pronounce';
+test('verify codex', () => {
+  for (const [a,e,l] of [['Ella lo vi.','Lo vi.','es'],['Él ella la vio.','Él la vio.','es'],['Fui al cine ayer.','No fui al cine ayer.','es'],['I cannot hear you very clearly.','I can hear you very clearly.','en'],['Ya leí el diario.','Ya he leído el diario.','es'],['to receipt','receipt','en'],['a make the bed','make the bed','en']] as const) {
+    const ans = l==='en' && e.split(' ').length<4 ? [e,'to '+e,'a '+e,'the '+e] : [e];
+    const r = correct(a, ans as any, l); console.log(a,'|',e,'=>',r.verdict, r.score.toFixed(2));
+  }
+  console.log(pronounce('I read the newspaper last week.').natural); console.log(pronounce('the hour').natural);
+});

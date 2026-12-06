@@ -1,0 +1,17 @@
+import { test } from 'vitest';
+import { soundOf, pronounce } from '../src/domain/pronounce';
+import { nextExercise, curatedFor, textsFor, TOPIC_IDS } from '../src/domain/bank';
+import { WORDS } from '../src/content/words';
+
+const unknown = new Map<string, number>(); let total = 0;
+const feed = (s: string) => { for (const w of s.replace(/’/g,"'").match(/[A-Za-z'-]+/g) ?? []) { total++; if (!soundOf(w)) unknown.set(w.toLowerCase(), (unknown.get(w.toLowerCase()) ?? 0) + 1); } };
+const report = (label: string) => { const n=[...unknown.values()].reduce((a,b)=>a+b,0); console.log(label, 'tokens', total, 'sin diccionario', n, 'distintas', unknown.size); console.log([...unknown.keys()].slice(0,90).map(w=>w+'→'+pronounce(w).natural).join(' | ')); unknown.clear(); total=0; };
+
+test('cover', () => {
+  for (const t of TOPIC_IDS) for (const e of [...curatedFor(t), ...textsFor(t)]) e.en.slice(0,1).forEach(feed);
+  report('CURADAS+TEXTOS');
+  for (const w of WORDS) feed(w.en); report('PALABRAS');
+  const seen = new Set<string>();
+  for (const t of TOPIC_IDS) for (let i=0;i<1500;i++) { const e = nextExercise(t, seen, i*7919+13); seen.add(e.id); feed(e.en[0]); }
+  report('GENERADAS (muestra)');
+});

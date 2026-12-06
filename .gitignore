@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+*.local
+.env.*
+*.log
+# Notas y configuración locales de los asistentes: no se publican
+.ai-memory/
+.claude/
+.impeccable/

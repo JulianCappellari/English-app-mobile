@@ -1,0 +1,51 @@
+import { test } from 'vitest';
+import { correct } from '../src/domain/correct';
+import { meanings, WORDS } from '../src/content/words';
+
+const show = (title: string, lang: 'es' | 'en', cases: [string, string[]][]) => {
+  console.log('\n## ' + title);
+  for (const [a, ref] of cases) { const r = correct(a, ref, lang); console.log(`${r.verdict.padEnd(7)} "${a}" vs "${ref[0]}"`); }
+};
+
+test('probe', () => {
+  show('INCORRECTAS que podrían aprobarse (en)', 'en', [
+    ['I like in London', ['I live in London.']], ['She is older then me', ['She is older than me.']],
+    ['I brought a car', ['I bought a car.']], ['I want to the beach', ['I went to the beach.']],
+    ['He is quite quiet', ['He is quite quite.']], ['I will lose the bus', ['I will miss the bus.']],
+    ['I think so', ['I thank so.']], ['This is bread', ['This is break.']], ['We were there', ['We were three.']],
+    ['She has a fat', ['She has a flat.']], ['I have been working here since two years', ['I have been working here for two years.']],
+  ]);
+  show('INCORRECTAS que podrían aprobarse (es)', 'es', [
+    ['Tengo una casa', ['Tengo una cama.']], ['El pero es negro', ['El perro es negro.']],
+    ['Mi hermano come pescado', ['Mi hermana come pescado.']], ['Compré un libro', ['Compró un libro.']],
+    ['Yo llame ayer', ['Yo llamé ayer.']], ['Ella practica ayer', ['Ella practicó ayer.']],
+    ['Él mira televisión', ['Él miró televisión.']], ['Vimos dos ratas', ['Vimos dos ranas.']],
+  ]);
+  show('CORRECTAS que podrían rechazarse (en)', 'en', [
+    ['Yesterday I watched TV.', ['I watched TV yesterday.']],
+    ['He would cook dinner if the weather was nice.', ['If the weather was nice, he would cook dinner.']],
+    ['If the weather were nice, he would cook dinner.', ['If the weather was nice, he would cook dinner.']],
+    ["My brother's tired.", ['My brother is tired.']], ["Tom's playing tennis now.", ['Tom is playing tennis now.']],
+    ['I woke up at 6.', ['I woke up at six.']], ['Maybe we will visit grandma.', ['We might visit grandma.']],
+    ['We may visit grandma.', ['We might visit grandma.']], ['I am going to play tennis tomorrow.', ['I am playing tennis tomorrow.']],
+    ['She mustn’t drink coffee.', ['She must not drink coffee.']], ['Do not forget your grandpa.', ['Do not forget your grandfather.']],
+    ["I've got a car.", ['I have a car.']], ['He told me he was tired.', ['He told me that he was tired.']],
+    ["Let's meet at six.", ['Let us meet at six.']], ['The neighbor is here.', ['The neighbour is here.']],
+  ]);
+  show('CORRECTAS que podrían rechazarse (es)', 'es', [
+    ['La literatura es más útil que la historia.', ['Literatura es más útil que historia.']],
+    ['Cocinaría la cena si hubiera tiempo.', ['Si hubiera tiempo, cocinaría la cena.']],
+    ['Si hubiese tiempo, cocinaría la cena.', ['Si hubiera tiempo, cocinaría la cena.']],
+    ['Me voy a levantar temprano mañana.', ['Voy a levantarme temprano mañana.']],
+    ['Tengo que lavar el carro.', ['Tengo que lavar el auto.']], ['Anoche vi una peli.', ['Vi una película anoche.']],
+    ['Quizá llueva.', ['Quizás llueva.']], ['Mi mamá cocina.', ['Mi madre cocina.']],
+  ]);
+  console.log('\n## PALABRAS: sinónimos declarados en la nota o británico/americano');
+  for (const [en, alt] of [['vacuum', 'hoover'], ['till', 'checkout'], ['trolley', 'cart'], ['queue', 'line'], ['rubbish', 'garbage'], ['maths', 'math']]) {
+    const w = WORDS.find((x) => x.en === en) ?? WORDS.find((x) => x.en.includes(en))!;
+    console.log(`${correct(alt, [w.en], 'en').verdict.padEnd(7)} "${alt}" por "${w.en}"`);
+  }
+  const dup = new Map<string, string[]>();
+  for (const w of WORDS) for (const m of meanings(w.es)) dup.set(m, [...(dup.get(m) ?? []), w.en]);
+  console.log('Significados compartidos:', [...dup].filter(([, v]) => new Set(v).size > 1).map(([k, v]) => `${k}=[${v}]`).join(' '));
+});

@@ -1,0 +1,70 @@
+import { test } from 'vitest';
+import { TOPIC_IDS, curatedFor, textsFor, patternCount, fromPattern, nextExercise } from '../src/domain/bank';
+import { correct } from '../src/domain/correct';
+import { chooseTopic, updateSkill, type Skill } from '../src/domain/scheduler';
+import { seeded } from '../src/domain/rng';
+import type { Exercise } from '../src/domain/types';
+
+const all: Exercise[] = [];
+for (const t of TOPIC_IDS) {
+  all.push(...curatedFor(t));
+  for (let i = 0; i < patternCount(t); i++) for (let k = 0; k < 8000; k++) all.push(fromPattern(t, i, seeded(k * 104729 + i)));
+}
+const uniq = [...new Map(all.map((e) => [e.en[0], e])).values()];
+
+test('ambigüedad ES→EN', () => {
+  const by = new Map<string, Exercise[]>();
+  for (const e of uniq) by.set(e.es[0], [...(by.get(e.es[0]) ?? []), e]);
+  let prompts = 0, bad = 0; const ex = new Map<string, string>(); const perTopic = new Map<string, number>();
+  for (const [es, list] of by) {
+    prompts++;
+    const ens = [...new Set(list.map((e) => e.en[0]))];
+    if (ens.length > 1 && list.some((a) => list.some((b) => correct(b.en[0], a.en, 'en').verdict === 'close' || correct(b.en[0], a.en, 'en').verdict === 'wrong'))) {
+      bad++; const t = list[0].topicId; perTopic.set(t, (perTopic.get(t) ?? 0) + 1);
+      if (!ex.has(t)) ex.set(t, `${es} => ${ens.slice(0, 3).join(' | ')}`);
+    }
+  }
+  console.log('Consignas ES distintas', prompts, 'ambiguas', bad, JSON.stringify([...perTopic]));
+  for (const [t, v] of ex) console.log(t, v);
+});
+
+test('cobertura del temario', () => {
+  const rules: [string, RegExp][] = [
+    ['U1 verbos de estado (know/like/want/need/understand/believe/belong)', /\b(know|knows|understand|believe|belongs?|love|loves)\b/i],
+    ['U1 pregunta por el sujeto (Who + verbo)', /^Who (?!did|do |does)\w+(s|ed)\b/],
+    ['U2 while', /\bwhile\b/i], ['U2 because', /\bbecause\b/i], ['U2 so (consecuencia)', /, so (?!do|am|did|can|have|would|was)/i], ['U2 although', /\balthough\b/i], ['U2 however', /\bhowever\b/i],
+    ['U3 going to predicción con evidencia', /^Look.*going to/i], ['U3 relativo who', /\bwho (lives|sold|teaches|found|works|plays|never)/i],
+    ['U4 been vs gone', /\b(has|have) (gone|been) to\b/i], ['U4 some', /\bsome (milk|coffee|bread|money|water)\b/i], ['U4 any', /\bany(thing|one|body|where)?\b/i], ['U4 no/nobody/nothing', /\b(nobody|nothing|nowhere|no money)\b/i],
+    ['U5 irregulares better/best/worse/worst/further', /\b(better|best|worse|worst|further|furthest)\b/i],
+    ['U6 decisión en el momento', /(Wait, I'll|I'll answer)/], ["U6 won't", /\b(will not|won't)\b/i],
+    ['U7 preposición + -ing', /\b(at|without|before|after|of) \w+ing\b/i], ['U7 suggest/mind', /\b(suggest|mind)\b/i], ['U7 propósito to + verbo', /went out to/i],
+    ['U8 posesivos mine/yours/hers/ours/theirs', /\b(mine|yours|hers|ours|theirs)\b/i],
+    ['9A If I were you', /If I were you/], ['10A come/go/back/away', /\b(come|go) (in|out|back|away)\b|ran away|give .* back/i],
+    ['10B inseparables', /\b(look after|look for|looking for|get on with)\b/i], ['10C by + agente', /\bby (a|the|Tolkien)\b/i],
+    ['12A d = had', /\bI'd (left|lost|never)/], ['12B pasado → past perfect', /said .*\bhad \w+/i], ['12C How many como sujeto', /^How many/],
+  ];
+  for (const [name, re] of rules) console.log(String(uniq.filter((e) => re.test(e.en[0])).length).padStart(6), name);
+});
+
+test('contracciones y naturalidad', () => {
+  const gen = uniq.filter((e) => !e.patternId.endsWith('curated'));
+  console.log('Generadas', gen.length, 'con apóstrofo', gen.filter((e) => /'/.test(e.en[0])).length, 'con do/does/did not, is not, let us:', gen.filter((e) => /\b(do|does|did|is|are|will) not\b|Let us/.test(e.en[0])).length);
+  console.log('Patrones', TOPIC_IDS.reduce((n, t) => n + patternCount(t), 0), 'curadas', TOPIC_IDS.reduce((n, t) => n + curatedFor(t).length, 0), 'textos', textsFor().length);
+  console.log('Largo medio (palabras)', (uniq.reduce((n, e) => n + e.en[0].split(' ').length, 0) / uniq.length).toFixed(1));
+  const odd = [/given up (cooking|getting up|visiting|doing|walking the dog|feeding)/, /enjoys? (taking out|doing the washing|clearing)/, /learns? to (go to bed late|take out)/, /ever (bought bread|fed the cat|cleared the table)/, /hopes? to (do the ironing|take out)/];
+  for (const re of odd) console.log(gen.find((e) => re.test(e.en[0]))?.en[0] ?? '-');
+});
+
+test('simulación de uso', () => {
+  const rng = seeded(11); const seen = new Set<string>(); const skills: Record<string, Skill> = {};
+  let prev: string | undefined, repeats = 0, first = 0; const pat = new Map<string, number>(); const top = new Map<string, number>();
+  for (let i = 1; i <= 3000; i++) {
+    const t = chooseTopic(TOPIC_IDS, skills, prev, i * 60000, rng); prev = t;
+    const e = nextExercise(t, seen, Math.floor(rng() * 2 ** 31));
+    if (seen.has(e.id)) { repeats++; first ||= i; }
+    seen.add(e.id); pat.set(e.patternId, (pat.get(e.patternId) ?? 0) + 1); top.set(t, (top.get(t) ?? 0) + 1);
+    skills[t] = updateSkill(skills[t], rng() < 0.7 ? 'right' : 'wrong', i * 60000);
+  }
+  console.log('3000 turnos: repetidas', repeats, 'primera en turno', first);
+  console.log('Veces por patrón (top):', [...pat].sort((a, b) => b[1] - a[1]).slice(0, 8).join(' '));
+});
