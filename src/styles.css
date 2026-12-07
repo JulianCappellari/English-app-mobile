@@ -279,6 +279,8 @@ form > details.card { margin-bottom: 0.75rem; }
 .exam-input { min-height: 3rem; }
 
 /* ---------- Mis dificultades ---------- */
+.segmented.three { grid-template-columns: repeat(3, 1fr); }
+.segmented.three button { padding-inline: 0.25rem; min-width: 0; }
 .segmented.four { grid-template-columns: repeat(4, 1fr); }
 .segmented.four button { padding: 0.35rem 0.15rem; font-size: 0.82rem; min-width: 0; }
 .rule { font-weight: 700; font-size: 1.1rem; }

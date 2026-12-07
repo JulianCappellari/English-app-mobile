@@ -39,7 +39,7 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   }
   const feedback = outcome === 'unscored' ? selfRating : outcome;
   if (!feedback) return next;
-  const retry = target ?? { topicId, patternId: exercise.patternId, direction, focus, cue, after: 0 };
+  const retry = target ?? { topicId, patternId: exercise.patternId, direction, focus, cue, line: exercise.line, after: 0 };
   if (outcome !== 'unscored') {
     next.skills = { ...state.skills, [topicId]: updateSkill(state.skills[topicId], outcome, at) };
     next.directionSkills = { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], outcome, at) };
@@ -49,7 +49,7 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   }
   if (feedback !== 'right') {
     next.mistakes = [{
-      id: attempt.id, at, topicId, patternId: retry.patternId, direction, focus, cue: retry.cue,
+      id: attempt.id, at, topicId, patternId: retry.patternId, direction, focus, cue: retry.cue, line: retry.line,
       prompt: sourceFor(exercise, direction), answer: answer.slice(0, 600), best: best.slice(0, 1500),
     }, ...state.mistakes].slice(0, 40);
   }
@@ -90,6 +90,7 @@ export function reviewForMistake(state: State, mistake: State['mistakes'][number
     direction: mistake.direction,
     focus: mistake.focus,
     cue: mistake.cue,
+    line: mistake.line,
     after: state.answered,
   };
   return state.retries.find((item) => retryKey(item) === retryKey(target)) ?? target;

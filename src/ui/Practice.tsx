@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { conceptById } from '../content/lab-concepts';
 import { situationById } from '../content/situations';
 import { topicById } from '../content/topics';
-import { findFreshExercise, nextExercise, promptSeen, sourceFor, textsFor, TOPIC_IDS } from '../domain/bank';
+import { findFreshExercise, nextExercise, promptSeen, sourceFor, textsFor, TOPIC_IDS, lineById } from '../domain/bank';
 import { correct, hasNegation, type Correction, type IssueType } from '../domain/correct';
 import { consultedFindings } from '../domain/lab/analyze';
 import { bilingualPair, matchesComprehension } from '../domain/lab/comprehension';
@@ -69,6 +69,8 @@ function draw(state: State, session: TranslationSession, previous?: Turn): Turn 
     : dueRetry(state.retries, state.answered, topics, now, configured);
   if (retry) {
     direction = retry.direction ?? direction;
+    const line = retry.line ? lineById(retry.topicId, retry.line) : undefined;
+    if (line) return start(line, 'review', retry);
     if (retry.cue === 'negation') {
       const matches = (exercise: Exercise) => hasNegation(exercise.en[0], 'en');
       const negative = findFreshExercise(retry.topicId, seen, seed, { ...options(), patternId: retry.patternId, matches }) ??

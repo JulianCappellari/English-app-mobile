@@ -35,8 +35,10 @@ function Ring({ done, goal }: { done: number; goal: number }) {
   );
 }
 
+const WAYS = [['es-en', 'ES → EN', 'Español a inglés'], ['en-es', 'EN → ES', 'Inglés a español'], ['mixed', 'Mezclado', 'Los dos sentidos']] as const;
+
 export function Home({ start }: { start: (s: Session) => void }) {
-  const { state } = useStore();
+  const { state, update } = useStore();
   const [query, setQuery] = useState('');
   const done = state.today.day === dayKey() ? state.today.count : 0;
   const left = Math.max(state.goal - done, 0);
@@ -65,6 +67,13 @@ export function Home({ start }: { start: (s: Session) => void }) {
         </div>
         <button type="button" className="primary" onClick={() => start({ mode: 'mix' })}>Practicar</button>
       </section>
+
+      <div className="segmented three" role="group" aria-label="Sentido de la traducción">
+        {WAYS.map(([id, label, name]) => (
+          <button key={id} type="button" aria-pressed={state.direction === id} aria-label={name}
+            onClick={() => void update(() => ({ direction: id }))}>{label}</button>
+        ))}
+      </div>
 
       {(state.retries.length > 0 || state.mistakes.length > 0) && (
         <button type="button" className="action" onClick={() => start(state.retries.length

@@ -1,6 +1,7 @@
 import { CURATED, TEXTS } from '../content/curated';
 import { FOCUSED_SENTENCES, FOCUSED_TEXTS } from '../content/focused-practice';
 import { TOPICS } from '../content/topics';
+import { situationById } from '../content/situations';
 import { UNIT_PATTERNS } from './generator/units';
 import { SPECIAL_PATTERNS } from './generator/special';
 import { VOCAB_PATTERNS } from './generator/vocab';
@@ -32,8 +33,24 @@ export const textsFor = (topicId?: string): Exercise[] =>
   [...TEXTS, ...FOCUSED_TEXTS].filter(([t]) => !topicId || t === topicId).map(([t, en, ...es]) => make(t, `${t}.text`, 'text', [en], es));
 
 /** Una réplica de una conversación se corrige y se guarda igual que cualquier frase del tema. */
-export const lineExercise = (topicId: string, line: { en: string[]; es: string }): Exercise =>
-  make(topicId, `${topicId}.curated`, 'sentence', line.en, [line.es]);
+export const lineExercise = (topicId: string, line: { en: string[]; es: string }): Exercise => {
+  const exercise = make(topicId, `${topicId}.curated`, 'sentence', line.en, [line.es]);
+  return { ...exercise, line: exercise.id };
+};
+
+/** La réplica que se falló, con lo que te habían dicho para que se entienda fuera del diálogo. */
+export function lineById(topicId: string, id: string): Exercise | undefined {
+  for (const dialogue of situationById(topicId)?.dialogues ?? []) {
+    let said = '';
+    for (const line of dialogue.lines) {
+      if (!line.you) { said = line.en[0]; continue; }
+      const exercise = lineExercise(topicId, line);
+      if (exercise.id !== id) continue;
+      return { ...exercise, hint: `«${dialogue.title}». ${said ? `${dialogue.other}: “${said}”` : dialogue.setting}` };
+    }
+  }
+  return undefined;
+}
 
 export const patternCount = (topicId: string) => PATTERNS[topicId]?.length ?? 0;
 

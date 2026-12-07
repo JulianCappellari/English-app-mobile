@@ -11,6 +11,8 @@ export interface Retry {
   direction?: Direction;
   focus?: IssueType;
   cue?: 'negation';
+  /** Réplica concreta de una conversación. */
+  line?: string;
   dueAt?: number;
   stage?: number;
 }
@@ -56,7 +58,10 @@ export function chooseTopic(topicIds: string[], skills: Record<string, Skill>, p
 export const scheduleRetry = (queue: Retry[], topicId: string, patternId: string, answered: number): Retry[] =>
   [...queue.filter((r) => r.patternId !== patternId), { topicId, patternId, after: answered + 4 }].slice(-20);
 
-export const retryKey = (retry: Retry) => `${retry.patternId}/${retry.direction ?? ''}/${retry.focus ?? ''}/${retry.cue ?? ''}`;
+// Una réplica es una sola frase: se identifica por ella, sin importar en qué falló.
+export const retryKey = (retry: Retry) => retry.line
+  ? `${retry.patternId}/${retry.direction ?? ''}/${retry.line}`
+  : `${retry.patternId}/${retry.direction ?? ''}/${retry.focus ?? ''}/${retry.cue ?? ''}`;
 export const retryDue = (retry: Retry, answered: number, now: number) =>
   retry.after <= answered || (retry.dueAt !== undefined && retry.dueAt <= now);
 export const dueRetry = (queue: Retry[], answered: number, topicIds: string[], now = Date.now(), direction?: Direction) =>

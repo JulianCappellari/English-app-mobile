@@ -12,6 +12,8 @@ export interface Exercise {
   es: string[];
   tip?: string;
   pastRead?: boolean;
+  /** Réplica de una conversación: el repaso vuelve sobre esta misma frase. */
+  line?: string;
   /** Aclaración de la consigna en español cuando admite más de una estructura. */
   hint?: string;
 }

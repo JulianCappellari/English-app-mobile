@@ -16,6 +16,7 @@ export interface Mistake {
   direction?: Direction;
   focus?: IssueType;
   cue?: Retry['cue'];
+  line?: string;
 }
 
 export interface Attempt {
@@ -73,16 +74,17 @@ const pattern = (value: unknown, topic: unknown) =>
   typeof value === 'string' && value.startsWith(String(topic) + '.') && /\.(?:\d{1,2}|curated|text)$/.test(value);
 const optionalDirection = (x: unknown) => x === undefined || isDirection(x);
 const cue = (x: unknown) => x === undefined || x === 'negation';
+const lineId = (x: unknown) => x === undefined || (isString(x, 20) && /^[a-z0-9]+$/.test(x));
 const isSkill = (x: unknown): x is Skill => isObject(x) && nonnegative(x.hits) && nonnegative(x.misses) && count(x.seen) && timestamp(x.lastAt);
 const isWordCard = (x: unknown): x is WordCard => isObject(x) && nonnegative(x.ease) && x.ease >= 1.3 && x.ease <= 3 &&
   count(x.interval) && count(x.reps) && timestamp(x.due);
 const isDay = (x: unknown): x is State['today'] => isObject(x) && typeof x.day === 'string' &&
   /^(?:\d{1,4}-(?:[1-9]|1[0-2])-(?:[1-9]|[12]\d|3[01]))?$/.test(x.day) && count(x.count);
 const isRetry = (x: unknown): x is Retry => isObject(x) && isTopic(x.topicId) && pattern(x.patternId, x.topicId) && count(x.after) &&
-  optionalDirection(x.direction) && focus(x.focus) && cue(x.cue) && (x.dueAt === undefined || timestamp(x.dueAt)) && (x.stage === undefined || (count(x.stage) && x.stage <= 2));
+  optionalDirection(x.direction) && focus(x.focus) && cue(x.cue) && lineId(x.line) && (x.dueAt === undefined || timestamp(x.dueAt)) && (x.stage === undefined || (count(x.stage) && x.stage <= 2));
 const isMistake = (x: unknown): x is Mistake => isObject(x) && timestamp(x.at) && isTopic(x.topicId) && isString(x.prompt, 1500) &&
   isString(x.answer, 1500) && isString(x.best, 1500) && (x.id === undefined || isString(x.id, 80)) &&
-  (x.patternId === undefined || pattern(x.patternId, x.topicId)) && optionalDirection(x.direction) && focus(x.focus) && cue(x.cue);
+  (x.patternId === undefined || pattern(x.patternId, x.topicId)) && optionalDirection(x.direction) && focus(x.focus) && cue(x.cue) && lineId(x.line);
 const isAttempt = (x: unknown): x is Attempt => isObject(x) && isString(x.id, 80) && !!x.id && timestamp(x.at) &&
   isTopic(x.topicId) && isDirection(x.direction) && ['keyboard', 'hand', 'word', 'dictation', 'exam'].some((mode) => mode === x.channel) &&
   (x.item === undefined || isString(x.item, 40)) &&

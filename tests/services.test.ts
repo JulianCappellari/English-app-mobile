@@ -1,3 +1,7 @@
+import { lineById, lineExercise } from '../src/domain/bank';
+import { SITUATIONS } from '../src/content/situations';
+import { recordTranslation as saveTranslation, reviewForMistake as reviewOf } from '../src/services/progress';
+import { sanitize as reload } from '../src/services/storage';
 import { wordStats, recordWord as saveWord, recordExam as saveExam } from '../src/services/progress';
 import { nextReview } from '../src/domain/scheduler';
 import { initialState as emptyState } from '../src/services/storage';
@@ -160,6 +164,35 @@ describe('contadores', () => {
     expect(nextReview([waiting, ready], 1, at, undefined, true)).toBe(ready);
     expect(nextReview([waiting], 1, at, undefined, true)).toBe(waiting);
     expect(nextReview([waiting, ready], 1, at, ready)).toBeUndefined();
+  });
+});
+
+describe('repaso de conversaciones', () => {
+  const dialogue = SITUATIONS.find((s) => s.id === 's-restaurant')!.dialogues[0];
+  const exercise = lineExercise('s-restaurant', dialogue.lines.find((line) => line.you)!);
+  const at = new Date(2026, 11, 7, 10).getTime();
+  const answer = (state: ReturnType<typeof emptyState>, id: string, outcome: 'right' | 'wrong', when: number) => ({
+    ...state,
+    ...saveTranslation(state, {
+      exercise, answer: 'x', best: exercise.en[0],
+      attempt: { id, at: when, topicId: 's-restaurant', direction: 'es-en', outcome, guided: false, review: false, channel: 'keyboard', focus: outcome === 'wrong' ? 'word' : undefined },
+    }),
+  });
+
+  it('vuelve la misma réplica fallada, también después de recargar', () => {
+    const saved = reload(JSON.parse(JSON.stringify(answer(emptyState(), 'a', 'wrong', at))));
+    expect(saved.retries[0].line).toBe(exercise.id);
+    expect(reviewOf(saved, saved.mistakes[0]).line).toBe(exercise.id);
+    const again = lineById('s-restaurant', saved.retries[0].line!)!;
+    expect(again.en).toEqual(exercise.en);
+    expect(again.hint).toContain(dialogue.title);
+  });
+
+  it('acertarla otro día en la conversación cuenta como ese repaso', () => {
+    const missed = answer(emptyState(), 'a', 'wrong', at);
+    const later = answer(missed, 'b', 'right', at + 25 * 3_600_000);
+    expect(later.retries).toHaveLength(1);
+    expect(later.retries[0].stage).toBe(1);
   });
 });
 
