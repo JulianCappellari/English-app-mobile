@@ -10,14 +10,15 @@ import { LabSession } from './ui/lab/Session';
 import { ConversationHub } from './ui/ConversationHub';
 import { StoreProvider } from './ui/store';
 import { Words } from './ui/Words';
+import { Icon } from './ui/icons';
 import './styles.css';
 
 const TABS = [
-  ['home', '✎', 'Hoy'],
-  ['words', 'Aa', 'Palabras'],
-  ['lab', '◎', 'Dificultades'],
-  ['progress', '▦', 'Progreso'],
-  ['settings', '⚙', 'Ajustes'],
+  ['home', 'today', 'Hoy'],
+  ['words', 'words', 'Palabras'],
+  ['lab', 'target', 'Dificultades'],
+  ['progress', 'chart', 'Progreso'],
+  ['settings', 'gear', 'Ajustes'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -88,7 +89,7 @@ function App() {
       <nav className="tabs" aria-label="Secciones">
         {TABS.map(([id, icon, label]) => (
           <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo(0, 0); }}>
-            <span aria-hidden="true">{icon}</span>
+            <i><Icon name={icon} /></i>
             {label}
           </button>
         ))}

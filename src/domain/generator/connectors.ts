@@ -39,6 +39,18 @@ I took an umbrella|llevé un paraguas|the sky was grey|el cielo estaba gris
 she changed schools|ella cambió de colegio|her family moved to another city|su familia se mudó a otra ciudad
 they went to the hospital|fueron al hospital|their son broke his arm|su hijo se rompió el brazo
 I didn't watch the film|no vi la película|I had to study|tenía que estudiar
+we took a taxi|tomamos un taxi|the last bus had already gone|el último colectivo ya había pasado
+I went to the dentist|fui al dentista|I had a terrible toothache|tenía un dolor de muelas terrible
+she didn't come to class|ella no vino a clase|she was ill|estaba enferma
+they stayed one more day|se quedaron un día más|they loved the town|les encantó el pueblo
+I turned on the heating|prendí la calefacción|the house was freezing|la casa estaba helada
+he didn't have breakfast|él no desayunó|he woke up late|se despertó tarde
+we changed our plans|cambiamos los planes|my mother needed help|mi mamá necesitaba ayuda
+I bought a new phone|me compré un teléfono nuevo|the old one stopped working|el viejo dejó de funcionar
+she got a better job|ella consiguió un trabajo mejor|she speaks three languages|habla tres idiomas
+we ate in the garden|comimos en el jardín|it was a lovely evening|era una noche hermosa
+he apologised|él pidió perdón|he had been rude|había sido grosero
+I couldn't finish the book|no pude terminar el libro|it was very boring|era muy aburrido
 `);
 
 // efecto | efecto (es) | sustantivo | sustantivo (es)
@@ -50,6 +62,12 @@ the flight was delayed|el vuelo se retrasó|the bad weather|el mal tiempo
 I couldn't sleep|no pude dormir|the noise|el ruido
 many shops closed|muchos negocios cerraron|the crisis|la crisis
 the road was closed|la ruta estuvo cerrada|an accident|un accidente
+the concert was cancelled|el concierto se canceló|the storm|la tormenta
+we couldn't see the mountains|no pudimos ver las montañas|the fog|la niebla
+the office was empty|la oficina estaba vacía|the holiday|el feriado
+I missed my class|me perdí la clase|a headache|un dolor de cabeza
+the shop made less money|el negocio ganó menos plata|the new supermarket|el supermercado nuevo
+we had to wait|tuvimos que esperar|a problem with the train|un problema con el tren
 `);
 
 const CAUSE: Pattern[] = [
@@ -81,6 +99,12 @@ the test|el examen|was|era|difficult|difícil|nobody finished it|nadie lo termin
 the box|la caja|was|era|heavy|pesada|I couldn't carry it|no pude llevarla
 the music|la música|was|estaba|loud|fuerte|we couldn't talk|no pudimos hablar
 the water|el agua|was|estaba|cold|fría|nobody went swimming|nadie se metió a nadar
+the coffee|el café|was|estaba|strong|fuerte|I couldn't sleep|no pude dormir
+the room|la habitación|was|estaba|dark|oscura|I couldn't see anything|no pude ver nada
+the lesson|la clase|was|era|interesting|interesante|nobody looked at the clock|nadie miró el reloj
+the queue|la fila|was|era|long|larga|we gave up|nos rendimos
+the dress|el vestido|was|era|expensive|caro|I didn't buy it|no lo compré
+the street|la calle|was|estaba|noisy|ruidosa|I closed the window|cerré la ventana
 `);
 
 // sustantivo con "such" | es | consecuencia | es
@@ -90,6 +114,11 @@ a nice day|un día tan lindo|we had lunch in the garden|almorzamos en el jardín
 a small flat|un departamento tan chico|they had to move|tuvieron que mudarse
 a long journey|un viaje tan largo|the children fell asleep|los chicos se durmieron
 a funny story|una historia tan graciosa|everybody laughed|todos se rieron
+a hot day|un día tan caluroso|nobody wanted to go out|nadie quería salir
+a good book|un libro tan bueno|I read it twice|lo leí dos veces
+an easy question|una pregunta tan fácil|even my little brother knew it|hasta mi hermanito la sabía
+a beautiful place|un lugar tan lindo|we stayed all afternoon|nos quedamos toda la tarde
+a bad film|una película tan mala|I fell asleep|me quedé dormido
 `);
 
 const RESULT: Pattern[] = [
@@ -132,6 +161,14 @@ I don't like coffee|no me gusta el café|I drank two cups|tomé dos tazas
 they live near the sea|viven cerca del mar|they never go to the beach|nunca van a la playa
 it was very cold|hacía mucho frío|the children played outside|los chicos jugaron afuera
 she practises every day|ella practica todos los días|her English is still not perfect|su inglés todavía no es perfecto
+I was very hungry|tenía mucha hambre|I didn't eat anything|no comí nada
+he is only sixteen|él tiene solo dieciséis años|he cooks very well|cocina muy bien
+the film got bad reviews|la película tuvo malas críticas|we enjoyed it a lot|la disfrutamos mucho
+she has a car|ella tiene auto|she walks to work|va caminando al trabajo
+we booked early|reservamos temprano|there were no good seats|no quedaban buenos asientos
+I set the alarm|puse la alarma|I overslept|me quedé dormido
+they are brothers|son hermanos|they are very different|son muy distintos
+he apologised|él pidió perdón|she is still angry|ella sigue enojada
 `);
 
 // sustantivo o -ing | es | lo que igual pasó | es
@@ -143,6 +180,11 @@ his age|su edad|he runs every morning|él corre todas las mañanas
 the high price|el precio alto|they bought the car|compraron el auto
 feeling ill|sentirme mal|I went to work|fui a trabajar
 studying a lot|haber estudiado mucho|I failed the exam|desaprobé el examen
+the cold|el frío|we ate outside|comimos afuera
+the long journey|el viaje largo|nobody complained|nadie se quejó
+her cold|su resfrío|she sang beautifully|cantó precioso
+having a map|tener un mapa|we got lost|nos perdimos
+losing the match|haber perdido el partido|they looked happy|parecían contentos
 `);
 
 // una persona | es | la otra | es
@@ -153,6 +195,11 @@ my flat is small|mi departamento es chico|yours is huge|el tuyo es enorme
 he gets up early|él se levanta temprano|his wife gets up late|su esposa se levanta tarde
 in London it rains a lot|en Londres llueve mucho|here it is usually sunny|acá suele estar soleado
 Tom works in an office|Tom trabaja en una oficina|Lucy works from home|Lucy trabaja desde su casa
+my dad loves cooking|a mi papá le encanta cocinar|my mum hates it|mi mamá lo odia
+the first exam was easy|el primer examen fue fácil|the second one was very hard|el segundo fue muy difícil
+in summer the town is full|en verano el pueblo está lleno|in winter it is empty|en invierno está vacío
+I prefer texting|yo prefiero escribir mensajes|my grandmother prefers calling|mi abuela prefiere llamar
+cats are independent|los gatos son independientes|dogs need a lot of attention|los perros necesitan mucha atención
 `);
 
 const CONTRAST: Pattern[] = [
@@ -209,6 +256,11 @@ the city is beautiful|la ciudad es linda|the people are friendly|la gente es ama
 I don't want to go out|no quiero salir|I have to study|tengo que estudiar
 the trip was too long|el viaje fue demasiado largo|the weather was terrible|el clima fue horrible
 cycling is good for your health|andar en bici es bueno para la salud|it saves money|ahorra plata
+the hotel is near the beach|el hotel está cerca de la playa|breakfast is included|el desayuno está incluido
+this phone is expensive|este teléfono es caro|the battery is bad|la batería es mala
+learning English helps you travel|aprender inglés te ayuda a viajar|it can help you find a job|puede ayudarte a conseguir trabajo
+my neighbours are noisy|mis vecinos son ruidosos|their dog barks all night|su perro ladra toda la noche
+walking is free|caminar es gratis|it is good for your heart|es bueno para el corazón
 `);
 
 const ADD: Pattern[] = [
@@ -258,6 +310,11 @@ she packed her bag|ella armó el bolso|she called a taxi|llamó un taxi|she left
 he chopped the onions|él picó las cebollas|he cooked the sauce|cocinó la salsa|he laid the table|puso la mesa
 we got to the hotel|llegamos al hotel|we left our bags|dejamos las valijas|we went to the beach|fuimos a la playa
 I did my homework|hice la tarea|I tidied my room|ordené mi cuarto|I watched a series|miré una serie
+we chose a film|elegimos una película|we made popcorn|hicimos pochoclos|we turned off the lights|apagamos las luces
+I filled in the form|completé el formulario|I paid the fee|pagué la cuota|I got my card|me dieron la tarjeta
+she woke the children|ella despertó a los chicos|she made their breakfast|les preparó el desayuno|she took them to school|los llevó a la escuela
+he found a recipe|él encontró una receta|he bought the ingredients|compró los ingredientes|he baked a cake|horneó una torta
+they packed the boxes|empacaron las cajas|they cleaned the flat|limpiaron el departamento|they gave back the keys|devolvieron las llaves
 `);
 
 // situación | es | hecho repentino | es
@@ -266,6 +323,10 @@ we were having dinner|estábamos cenando|the lights went out|se cortó la luz
 I was walking home|volvía caminando a casa|it started to rain|empezó a llover
 she was reading in the garden|ella estaba leyendo en el jardín|a dog jumped over the wall|un perro saltó la pared
 they were watching the match|estaban mirando el partido|the phone rang|sonó el teléfono
+we were sitting in the park|estábamos sentados en la plaza|it started to snow|empezó a nevar
+he was giving a presentation|él estaba haciendo una presentación|his computer stopped working|su computadora dejó de funcionar
+I was falling asleep|me estaba quedando dormido|someone shouted my name|alguien gritó mi nombre
+the children were playing|los chicos estaban jugando|the ball broke a window|la pelota rompió una ventana
 `);
 
 // problema | es | desenlace | es
@@ -273,11 +334,17 @@ const LUCK = rows(`
 I lost my wallet|perdí la billetera|a neighbour found it|un vecino la encontró
 the car broke down|el auto se rompió|a man helped us|un hombre nos ayudó
 we got lost|nos perdimos|we had a map|teníamos un mapa
+I forgot my umbrella|me olvidé el paraguas|it didn't rain|no llovió
+we missed the train|perdimos el tren|there was another one|había otro
+she dropped her phone|a ella se le cayó el teléfono|it didn't break|no se rompió
 `);
 const BAD_LUCK = rows(`
 we went to the beach|fuimos a la playa|it started to rain|empezó a llover
 I ran to the station|corrí hasta la estación|the train had already left|el tren ya había salido
 she cooked a special dinner|ella preparó una cena especial|nobody came|no vino nadie
+we wanted to visit the castle|queríamos visitar el castillo|it was closed|estaba cerrado
+he studied all night|él estudió toda la noche|he slept through the exam|se quedó dormido en el examen
+I saved a long time for the concert|ahorré mucho tiempo para el recital|the tickets sold out|las entradas se agotaron
 `);
 
 // intento | es | resultado final | es
@@ -286,6 +353,9 @@ we looked for the keys for an hour|buscamos las llaves una hora|we found them in
 they argued all afternoon|discutieron toda la tarde|they agreed|se pusieron de acuerdo
 he applied for many jobs|él se presentó a muchos trabajos|he got one in a bank|consiguió uno en un banco
 she waited for months|ella esperó durante meses|the letter arrived|llegó la carta
+we tried to fix the washing machine|intentamos arreglar el lavarropas|we called a plumber|llamamos a un plomero
+I couldn't decide what to study|no podía decidir qué estudiar|I chose medicine|elegí medicina
+the baby cried for hours|el bebé lloró durante horas|he fell asleep|se durmió
 `);
 
 const STORY: Pattern[] = [
@@ -336,6 +406,10 @@ I finish this|termine esto|I will help you|te ayudo|te voy a ayudar
 I have the money|tenga la plata|I will buy a bike|me compro una bici|me voy a comprar una bici
 I see Tom|vea a Tom|I will tell him|le digo|le voy a decir
 I arrive in London|llegue a Londres|I will send you a photo|te mando una foto|te voy a mandar una foto
+I get my salary|cobre el sueldo|I will pay you back|te devuelvo la plata|te voy a devolver la plata
+I know the result|sepa el resultado|I will let you know|te aviso|te voy a avisar
+I find your keys|encuentre tus llaves|I will bring them|te las llevo|te las voy a llevar
+I have some free time|tenga tiempo libre|I will visit you|te visito|te voy a visitar
 `);
 
 // acción larga | es | es (progresivo) | interrupción | es
@@ -367,6 +441,9 @@ we waited|esperamos|the rain stopped|paró la lluvia
 I studied|estudié|it got dark|se hizo de noche
 they played|jugaron|their mother called them|su mamá los llamó
 she stayed in the office|ella se quedó en la oficina|she finished the report|terminó el informe
+we sang|cantamos|the neighbours complained|se quejaron los vecinos
+he slept|él durmió|the alarm went off|sonó la alarma
+I waited at the station|esperé en la estación|the last train left|salió el último tren
 `);
 
 const DURING = rows(`
@@ -374,12 +451,18 @@ my phone rang|sonó mi teléfono|the class|la clase
 nobody spoke|nadie habló|the exam|el examen
 I fell asleep|me quedé dormido|the film|la película
 we met a lot of people|conocimos mucha gente|the holidays|las vacaciones
+I took a lot of photos|saqué muchas fotos|the trip|el viaje
+it rained|llovió|the night|la noche
+we didn't talk|no hablamos|the meal|la comida
 `);
 
 const MEANWHILE = rows(`
 I cleaned the kitchen|yo limpié la cocina|my sister did the shopping|mi hermana hizo las compras
 Tom painted the walls|Tom pintó las paredes|Lucy made lunch|Lucy hizo el almuerzo
 the children played in the park|los chicos jugaron en la plaza|their parents had a coffee|sus padres tomaron un café
+I looked for the tickets|yo busqué las entradas|my friend parked the car|mi amigo estacionó el auto
+the teacher corrected the exams|el profesor corrigió los exámenes|the students waited outside|los alumnos esperaron afuera
+Ana booked the hotel|Ana reservó el hotel|I checked the flights|yo revisé los vuelos
 `);
 
 const TIME: Pattern[] = [
@@ -432,6 +515,10 @@ we left early|salimos temprano|avoid the traffic|evitar el tráfico|we could avo
 he goes to the gym|él va al gimnasio|get fit|ponerse en forma|he can get fit|pueda ponerse en forma
 I wrote it down|lo anoté|remember it|acordarme|I could remember it|pudiera acordarme
 they moved to the city|se mudaron a la ciudad|find a better job|encontrar un trabajo mejor|they could find a better job|pudieran encontrar un trabajo mejor
+I set an alarm|puse una alarma|wake up early|levantarme temprano|I could wake up early|pudiera levantarme temprano
+she is taking a course|ella está haciendo un curso|learn to cook|aprender a cocinar|she can learn to cook|pueda aprender a cocinar
+we turned down the music|bajamos la música|let the baby sleep|dejar dormir al bebé|the baby could sleep|el bebé pudiera dormir
+he calls every Sunday|él llama todos los domingos|keep in touch|mantener el contacto|he can keep in touch|pueda mantener el contacto
 `);
 
 // frase general | es | ejemplo 1 | es | ejemplo 2 | es
@@ -477,6 +564,13 @@ public transport should be cheaper|el transporte público debería ser más bara
 reading is better than watching TV|leer es mejor que mirar televisión
 working from home is a good idea|trabajar desde casa es una buena idea
 exams are not always fair|los exámenes no siempre son justos
+homework should be shorter|la tarea debería ser más corta
+travelling teaches you a lot|viajar te enseña mucho
+big cities are very stressful|las ciudades grandes son muy estresantes
+everyone should learn to cook|todos deberían aprender a cocinar
+social media wastes our time|las redes sociales nos hacen perder tiempo
+sport is as important as studying|el deporte es tan importante como estudiar
+films are better at the cinema|las películas se ven mejor en el cine
 `);
 
 // idea equivocada | es | lo real | es
@@ -485,6 +579,9 @@ he looks very serious|él parece muy serio|he is really funny|es muy gracioso
 I thought the film was long|pensé que la película era larga|it was only an hour|duraba solo una hora
 people say it is easy|la gente dice que es fácil|it is quite difficult|es bastante difícil
 she seems shy|ella parece tímida|she loves meeting people|le encanta conocer gente
+the test looked impossible|el examen parecía imposible|it was quite easy|era bastante fácil
+you may think I am calm|capaz pensás que estoy tranquilo|I am very nervous|estoy muy nervioso
+the shop looks expensive|el negocio parece caro|the prices are good|los precios son buenos
 `);
 
 const NOWADAYS = rows(`
@@ -492,6 +589,9 @@ most people pay by card|la mayoría de la gente paga con tarjeta
 many students study online|muchos estudiantes estudian en línea
 nobody writes letters|nadie escribe cartas
 a lot of people work from home|mucha gente trabaja desde su casa
+most children have a phone|la mayoría de los chicos tiene teléfono
+people shop online|la gente compra en línea
+it is easy to learn a language at home|es fácil aprender un idioma en casa
 `);
 
 // tema | es | cambio de tema | es
@@ -499,6 +599,9 @@ const CHANGE = rows(`
 I saw Ana yesterday|ayer vi a Ana|have you called your mother|llamaste a tu mamá
 we had a great time|la pasamos genial|do you still have my book|todavía tenés mi libro
 the party is on Friday|la fiesta es el viernes|did you pay the rent|pagaste el alquiler
+the exam was easy|el examen fue fácil|do you want a coffee|querés un café
+I finally finished the report|por fin terminé el informe|are you coming on Saturday|venís el sábado
+we saw a great film|vimos una película buenísima|have you seen my keys|viste mis llaves
 `);
 
 const OPINION: Pattern[] = [

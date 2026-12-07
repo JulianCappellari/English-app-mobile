@@ -5,19 +5,21 @@ import { topicById } from '../content/topics';
 import { findFreshExercise, nextExercise, promptSeen, sourceFor, textsFor, TOPIC_IDS } from '../domain/bank';
 import { correct, hasNegation, type Correction, type IssueType } from '../domain/correct';
 import { consultedFindings } from '../domain/lab/analyze';
+import { bilingualPair, matchesComprehension } from '../domain/lab/comprehension';
 import { addFindings, isDue, ranked, type Finding, type SessionMode } from '../domain/lab/model';
 import { pick, seeded } from '../domain/rng';
 import { chooseTopic, dueRetry, retryDue, retryKey, type Outcome, type Retry } from '../domain/scheduler';
 import type { Direction, Exercise } from '../domain/types';
 import { explainError, review, transcribe, type AiReview } from '../services/ai';
 import { practiceFindings, recordPractice, type PracticeEvent } from '../services/lab';
-import { newAttemptId, recordTranslation, skillKey } from '../services/progress';
+import { markTranslationAssisted, newAttemptId, recordTranslation, skillKey } from '../services/progress';
 import { dayKey, loadAi, type State } from '../services/storage';
 import { AddDifficulty, Marker, markedFragments, SavedFindings, type Marks } from './lab/shared';
 import { Handwriting, Listen, Pronounce, RedPen, type HandwritingHandle } from './parts';
 import { useStore } from './store';
 import { TopicIntro } from './TopicIntro';
 import { Conversation } from './Conversation';
+import { Icon } from './icons';
 
 export type Session = { mode: 'mix' } | { mode: 'topic'; topicId: string } | { mode: 'texts' } | { mode: 'review'; target?: Retry } | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'conversation' } |
   { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'import' };
@@ -86,12 +88,14 @@ function draw(state: State, session: TranslationSession, previous?: Turn): Turn 
 
   // De vez en cuando aparece una frase nueva con una estructura que tenés pendiente.
   if (session.mode === 'mix' && rng() < 0.3) {
-    const pending = ranked(state.lab.items.filter((item) => isDue(item, now) && conceptById(item.conceptId)?.match), now);
+    const pending = ranked(state.lab.items.filter((item) => isDue(item, now) && (direction === 'en-es'
+      ? /^understand:(?:negation|quantity|modality|tense)$/.test(item.key) : conceptById(item.conceptId)?.match)), now);
     for (const item of pending.slice(0, 3)) {
-      const match = conceptById(item.conceptId)!.match!;
+      const match = conceptById(item.conceptId)?.match;
       const from = Math.floor(rng() * topics.length);
       for (const candidate of [...topics.slice(from), ...topics.slice(0, from)]) {
-        const exercise = findFreshExercise(candidate, seen, seed, { ...options(), matches: (e) => match.test(e.en[0]) });
+        const exercise = findFreshExercise(candidate, seen, seed, { ...options(), matches: (e) => direction === 'en-es'
+          ? matchesComprehension(item.key, e.en[0]) : !!match?.test(e.en[0]) });
         if (exercise) return start(exercise, 'difficulty');
       }
     }
@@ -185,6 +189,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   const [config] = useState(loadAi);
   const [marks, setMarks] = useState<Marks>({});
   const [findings, setFindings] = useState<Finding[]>([]);
+  const [consultationsSaved, setConsultationsSaved] = useState(false);
 
   const { exercise, direction } = turn;
   const toEs = direction === 'en-es';
@@ -220,6 +225,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
     // Con traductor o con un segundo intento no es un acierto autónomo.
     const marked = markedFragments(toEs ? source : value.checked?.answer ?? '', marks);
     const helped = marked.length > 0 || (!!first && value.checked?.answer !== first.answer);
+    if (marked.length) setConsultationsSaved(true);
     const outcome = helped && value.outcome === 'right' ? 'close' : value.outcome;
     const issues = value.checked?.correction.issues ?? [];
     const focus = issues.find((issue) => issue.type === 'meaning')?.type ?? first?.correction.issues[0]?.type ?? issues[0]?.type;
@@ -248,10 +254,38 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       selfRating: value.selfRating,
       cue: negation ? 'negation' : undefined,
       attempt: {
-        id: turn.id, at, topicId: exercise.topicId, direction, focus, outcome, guided: !!first && answer !== first.answer,
+        id: turn.id, at, topicId: exercise.topicId, direction, focus, outcome, guided: helped,
         review: !!turn.target, channel: value.manual || mode === 'hand' ? 'hand' : 'keyboard',
       },
     }) })).catch(() => setError('No se pudo guardar el intento.')).finally(() => setSaving(false));
+  }
+
+  async function saveConsultations() {
+    const fragments = markedFragments(toEs ? source : result?.checked?.answer ?? '', marks);
+    if (!fragments.length || consultationsSaved || saving) return;
+    const now = Date.now();
+    const added = consultedFindings(fragments, {
+      origin: 'ex:' + exercise.id, sentence: toEs ? english : source,
+      pair: bilingualPair(english, exercise.es[0]),
+    });
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await update((latest) => {
+        const amended = markTranslationAssisted(latest, turn.id, turn.target, now);
+        return { ...amended, lab: addFindings(amended.lab ?? latest.lab, added, turn.id, now) };
+      }, true);
+      if (!saved) {
+        setError('No se pudo guardar lo consultado. Probá de nuevo.');
+        return;
+      }
+      setConsultationsSaved(true);
+      setFindings((previous) => [...previous, ...added]);
+    } catch {
+      setError('No se pudo guardar lo consultado. Probá de nuevo.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function checkText() {
@@ -320,21 +354,25 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   return (
     <main className="screen">
       <header className="bar">
-        <button type="button" className="icon" onClick={() => { request.current?.abort(); onExit(); }} aria-label="Salir de la práctica">✕</button>
+        <button type="button" className="icon" onClick={() => { request.current?.abort(); onExit(); }} aria-label="Salir de la práctica"><Icon name="close" /></button>
         <span className="topic">{topic.title}</span>
         <span className="count" aria-label={'Respuestas de hoy: ' + today + ' de ' + state.goal}>{today}/{state.goal}</span>
       </header>
+      <div className="goalbar" aria-hidden="true"><span style={{ width: Math.min(today / state.goal, 1) * 100 + '%' }} /></div>
 
       <section className="card prompt">
-        <p className="muted small">{toEs ? 'Traducí al español' : 'Traducí al inglés'} · {exercise.kind === 'text' && turn.purpose === 'new' ? 'Texto nuevo' : PURPOSE[turn.purpose]}</p>
+        <p className="way">
+          <b aria-hidden="true">{toEs ? 'EN → ES' : 'ES → EN'}</b>
+          <span>{toEs ? 'Traducí al español' : 'Traducí al inglés'}. {exercise.kind === 'text' && turn.purpose === 'new' ? 'Texto nuevo' : PURPOSE[turn.purpose]}</span>
+        </p>
         <h1 ref={heading} tabIndex={-1} lang={toEs ? 'en' : 'es'} className={exercise.kind === 'text' ? 'long' : ''}>{source}</h1>
         {!toEs && exercise.hint && <p className="muted small">{exercise.hint}</p>}
         {toEs && <Listen text={english} />}
       </section>
 
       <div className="segmented" role="group" aria-label="Forma de escribir">
-        <button type="button" aria-pressed={mode === 'keyboard'} disabled={hasResult || !!busy} onClick={() => changeMode('keyboard')}>⌨ Teclado</button>
-        <button type="button" aria-pressed={mode === 'hand'} disabled={hasResult || !!busy} onClick={() => changeMode('hand')}>✍ A mano</button>
+        <button type="button" aria-pressed={mode === 'keyboard'} disabled={hasResult || !!busy} onClick={() => changeMode('keyboard')}><Icon name="keyboard" />Teclado</button>
+        <button type="button" aria-pressed={mode === 'hand'} disabled={hasResult || !!busy} onClick={() => changeMode('hand')}><Icon name="pen" />A mano</button>
       </div>
 
       <Handwriting ref={handwriting} hidden={mode !== 'hand'} long={exercise.kind === 'text'} onChange={setHasInk}
@@ -438,12 +476,18 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
           <section className="card">
             <h3>Respuesta modelo</h3>
             <p className="model" lang={lang}>{result.checked?.correction.best ?? accepted[0]}</p>
+            {!toEs && !result.personal && exercise.hint && result.checked?.correction.verdict === 'perfect' &&
+              result.checked.correction.best !== accepted[0] && (
+              <p className="muted small">También podés usar la estructura de este ejercicio: <b lang="en">{accepted[0]}</b></p>
+            )}
             {!result.personal && !!result.checked?.correction.advice.length && <ul className="tips">{result.checked.correction.advice.map((tip) => <li key={tip}>{tip}</li>)}</ul>}
             <details>
               <summary>Reglas del tema</summary>
               <ul className="notes">{topic.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
             </details>
           </section>
+
+          <Pronounce text={english} pastRead={exercise.pastRead} />
 
           {result.manual && !result.outcome && (
             <div className="grade" role="group" aria-label="Autoevaluación">
@@ -454,26 +498,17 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
           )}
 
           <SavedFindings findings={findings} stamp={turn.id} />
-          {!result.manual && !!result.outcome && markedFragments(toEs ? source : result.checked?.answer ?? '', marks).length === 0 && (
+          {!result.manual && !!result.outcome && !consultationsSaved && (
             <details className="card">
               <summary>¿Usaste el traductor en algo?</summary>
-              <Marker text={toEs ? source : result.checked?.answer ?? ''} marks={marks} onChange={(next) => {
-                setMarks(next);
-              }} label="Marcar lo consultado" />
+              <Marker text={toEs ? source : result.checked?.answer ?? ''} marks={marks} onChange={setMarks} label="Marcar lo consultado" />
+              <button type="button" disabled={saving || !markedFragments(toEs ? source : result.checked?.answer ?? '', marks).length}
+                onClick={() => void saveConsultations()}>Guardar lo que marqué</button>
             </details>
           )}
-          {!!result.outcome && markedFragments(toEs ? source : result.checked?.answer ?? '', marks)
-            .some((part) => !findings.some((finding) => finding.occurrence.kind === 'consulted' && finding.occurrence.fragment === part)) && (
-            <button type="button" onClick={() => {
-              const added = consultedFindings(markedFragments(toEs ? source : result.checked?.answer ?? '', marks),
-                { origin: 'ex:' + exercise.id, sentence: toEs ? english : source });
-              setFindings((previous) => [...previous, ...added]);
-              void update((latest) => ({ lab: addFindings(latest.lab, added, turn.id, Date.now()) }));
-            }}>Guardar lo que marqué</button>
-          )}
-          <AddDifficulty sentence={toEs ? english : source} english={english} origin={'ex:' + exercise.id} />
+          {consultationsSaved && <p className="muted small" role="status">Guardado como práctica con ayuda.</p>}
+          <AddDifficulty sentence={toEs ? english : source} english={english} spanish={exercise.es[0]} origin={'ex:' + exercise.id} />
 
-          <Pronounce text={english} pastRead={exercise.pastRead} />
           <button type="button" className="primary" disabled={!result.outcome || saving} onClick={onNext}>Siguiente</button>
         </div>
       )}

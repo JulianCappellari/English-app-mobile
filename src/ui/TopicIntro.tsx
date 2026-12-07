@@ -4,6 +4,7 @@ import { situationById } from '../content/situations';
 import { topicById } from '../content/topics';
 import { WORDS } from '../content/words';
 import { Listen } from './parts';
+import { Icon } from './icons';
 
 /** Explicación y consejos antes de empezar a practicar un tema. */
 export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
@@ -26,7 +27,7 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
   return (
     <main className={situation ? 'screen' : 'screen intro'}>
       <header className="bar">
-        <button type="button" className="icon" onClick={onExit} aria-label="Salir de la práctica">✕</button>
+        <button type="button" className="icon" onClick={onExit} aria-label="Salir de la práctica"><Icon name="close" /></button>
         <span className="topic">Antes de practicar</span>
       </header>
       <div className="title">

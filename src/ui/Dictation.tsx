@@ -6,6 +6,7 @@ import { canSpeak } from '../services/speech';
 import type { State } from '../services/storage';
 import { Listen, Pronounce, RedPen } from './parts';
 import { useStore } from './store';
+import { Icon } from './icons';
 
 function draw(state: State, previousId?: string) {
   const seed = Math.floor(Math.random() * 2 ** 31);
@@ -57,7 +58,7 @@ export function Dictation({ onExit }: { onExit: () => void }) {
 
   return <main className="screen">
     <header className="bar">
-      <button type="button" className="icon" onClick={onExit} aria-label="Salir de la práctica">✕</button>
+      <button type="button" className="icon" onClick={onExit} aria-label="Salir de la práctica"><Icon name="close" /></button>
       <h1 ref={heading} tabIndex={-1}>Dictado</h1>
     </header>
     {canSpeak() ? <>

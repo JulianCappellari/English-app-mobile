@@ -1,10 +1,9 @@
 // Traducciones anteriores → candidatos editables. Nada entra al banco sin que lo confirmes.
 import { analyzeAnswer, consultedFindings, type Fix } from './analyze';
-import { splitSentences } from './tasks';
+import { knownMeaning, splitSentences } from './tasks';
+import { bilingualPair } from './comprehension';
 import type { Finding } from './model';
 import { distance, tokenize } from '../correct';
-import { sheetFor } from '../../content/lab-words';
-import { WORDS } from '../../content/words';
 
 const stripMarks = (text: string) => text.replace(/\*\*/g, '');
 const lines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -70,9 +69,6 @@ export function splitSolved(text: string): { mine: string; model: string } | nul
   return null;
 }
 
-const knownMeaning = (title: string) =>
-  sheetFor(title)?.es ?? WORDS.find((word) => word.en.toLowerCase() === title.toLowerCase())?.es;
-
 /** Asigna el español a cada oración corregida sólo donde los párrafos coinciden. */
 function spanishFor(spanish: string, model: string): Map<string, string> {
   // Los títulos y firmas son líneas cortas y no se alinean.
@@ -112,7 +108,7 @@ export function analyzeImport(input: { spanish: string; mine: string; model: str
     const marked = [...balanced.matchAll(/\*\*([^*]+)\*\*/g)].map((match) => match[1].trim()).filter((part) => /\p{L}{2}/u.test(part));
     const text = stripMarks(balanced);
     const meaning = meaningOf(pair.model);
-    const source = { origin, sentence: (meaning || pair.model || text).slice(0, 1500) };
+    const source = { origin, sentence: (meaning || pair.model || text).slice(0, 1500), pair: bilingualPair(pair.model, meaning) };
     const analysis = analyzeAnswer(text, pair.model ? [pair.model] : [], source);
     const fixes: Fix[] = analysis.fixes;
     const whole = (part: string) => tokenize(part, 'en').length >= tokenize(text, 'en').length - 1;

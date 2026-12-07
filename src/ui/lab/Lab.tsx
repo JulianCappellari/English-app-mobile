@@ -3,17 +3,17 @@ import { conceptById } from '../../content/lab-concepts';
 import { seedLab } from '../../content/lab-seed';
 import { sheetFor } from '../../content/lab-words';
 import {
-  CATEGORIES, confirmItem, countKind, deleteItem, editItem, isDue, isRecurrent, KIND_LABELS, ranked, recommendation, removeOccurrence,
+  CATEGORIES, confirmItem, countKind, deleteItem, editItem, isDue, isRecurrent, KIND_LABELS, normalizeKey, ranked, recommendation, removeOccurrence,
   SESSION_LABELS, STATE_LABELS, summary, voidReview, wrongReviews, type Category, type Difficulty, type SessionMode,
 } from '../../domain/lab/model';
-import { tasksFor } from '../../domain/lab/tasks';
+import { includesVocabulary, tasksFor } from '../../domain/lab/tasks';
 import { explainError, generateExamples } from '../../services/ai';
 import { newAttemptId } from '../../services/progress';
 import { loadAi } from '../../services/storage';
 import type { Session } from '../Practice';
 import { Pronounce } from '../parts';
 import { useStore } from '../store';
-import { AddDifficulty, ConceptHelp } from './shared';
+import { AddDifficulty, ConceptHelp, MeaningField } from './shared';
 
 const VIEWS = [['summary', 'Resumen'], ['vocabulary', 'Vocabulario'], ['grammar', 'Gramática'], ['all', 'Todo']] as const;
 type View = (typeof VIEWS)[number][0];
@@ -47,18 +47,22 @@ export function LabScreen({ start }: { start: (session: Session) => void }) {
 function Summary({ start, open }: { start: (session: Session) => void; open: (id: string) => void }) {
   const { state } = useStore();
   const now = Date.now();
-  const data = summary(state.lab, now);
-  const top = ranked(state.lab.items.filter((item) => isDue(item, now) && item.srs.state !== 'mastered'), now).slice(0, 5);
+  const ready = useMemo(() => state.lab.items.filter((item) => tasksFor(item, state.lab.generated).length), [state.lab]);
+  const practice = { ...state.lab, items: ready };
+  const data = summary(practice, now);
+  const top = ranked(ready.filter((item) => isDue(item, now) && item.srs.state !== 'mastered'), now).slice(0, 5);
+  const unanswered = state.lab.items.filter((item) => !item.meaning && item.type === 'vocabulary' && !ready.includes(item));
   const figures: [number, string][] = [
     [data.pending, 'pendientes'], [data.due, 'para repasar hoy'], [data.newWords, 'palabras nuevas'], [data.structures, 'estructuras con problemas'],
-    [data.recurrent, 'errores recurrentes'], [data.consolidating, 'consolidando'], [data.mastered, 'dominadas'], [data.toConfirm, 'por confirmar'],
+    [data.recurrent, 'errores recurrentes'], [data.consolidating, 'consolidando'], [data.mastered, 'dominadas'],
+    [state.lab.items.filter((item) => item.nature === 'pending').length, 'por confirmar'],
   ];
   const weeks = data.weeks.filter((week) => week.total);
   return (
     <>
       <section className="card">
-        <p className="rule">{recommendation(state.lab, now)}</p>
-        <button type="button" className="primary" disabled={!state.lab.items.length} onClick={() => start({ mode: 'lab', kind: 'smart' })}>Repasar ahora</button>
+        <p className="rule">{recommendation(practice, now)}</p>
+        <button type="button" className="primary" disabled={!ready.some((item) => item.nature !== 'pending' && !item.paused)} onClick={() => start({ mode: 'lab', kind: 'smart' })}>Repasar ahora</button>
         <div className="row">
           {(Object.keys(SESSION_LABELS) as SessionMode[]).filter((mode) => mode !== 'smart').map((mode) => (
             <button key={mode} type="button" className="chip" onClick={() => start({ mode: 'lab', kind: mode })}>{SESSION_LABELS[mode]}</button>
@@ -69,6 +73,10 @@ function Summary({ start, open }: { start: (session: Session) => void; open: (id
         <b>Importar una traducción</b>
         <span className="muted small">Word, texto pegado o captura. Las negritas cuentan como «no lo sabía».</span>
       </button>
+      {!!unanswered.length && <section className="card">
+        <h2>Falta el significado</h2>
+        {unanswered.map((item) => <button className="row-link" type="button" key={item.id} onClick={() => open(item.id)}>{item.title}</button>)}
+      </section>}
       <section className="card">
         <h2>Cómo venís</h2>
         <ul className="figures">{figures.map(([value, label]) => <li key={label}><b>{value}</b><span>{label}</span></li>)}</ul>
@@ -229,6 +237,7 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
       <section className="card prompt">
         <h1 ref={heading} tabIndex={-1}>{item.title}</h1>
         {item.meaning && <p>{item.meaning}</p>}
+        <p className="muted small">{item.key.startsWith('understand:') ? 'Comprensión · inglés → español' : 'Práctica de inglés'}</p>
         <p className="muted small">{STATE_LABELS[item.srs.state]} · próximo repaso: {nextReview(item, now)} · desde el {day(item.createdAt)}</p>
         {item.nature === 'pending' && <>
           <p>Se detectó con poca certeza. ¿Es realmente una dificultad tuya?</p>
@@ -238,7 +247,7 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
           </div>
         </>}
         <button type="button" className="primary" disabled={!tasks.length || item.nature === 'pending'} onClick={() => start({ mode: 'lab', kind: 'smart', itemId: item.id })}>Practicar esto</button>
-        {!tasks.length && <p className="muted small">Agregale el significado (en Editar) para poder practicarla.</p>}
+        {!tasks.length && (item.type === 'vocabulary' ? <MeaningField itemId={item.id} /> : <p className="muted small">Todavía falta una consigna para esta dificultad.</p>)}
       </section>
 
       {(concept || sheet || item.note) && <section className="card">
@@ -293,6 +302,8 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
         {message && <p className="small" role="status">{message}</p>}
       </section>}
 
+      <AddPracticeExample item={item} />
+
       <section className="card">
         {!editing ? <div className="row">
           <button type="button" className="secondary" onClick={() => { setDraft({ title: item.title, meaning: item.meaning, note: item.note }); setEditing(true); }}>Editar</button>
@@ -319,4 +330,53 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
       </section>
     </main>
   );
+}
+
+function AddPracticeExample({ item }: { item: Difficulty }) {
+  const { state, update } = useStore();
+  const [english, setEnglish] = useState('');
+  const [spanish, setSpanish] = useState('');
+  const [status, setStatus] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    const en = english.trim();
+    const es = spanish.trim();
+    if (!en || !es || saving) return;
+    if (item.type === 'vocabulary' && !includesVocabulary(en, item.title)) {
+      setStatus(`Usá «${item.title}» en la frase en inglés.`);
+      return;
+    }
+    const understood = item.key.startsWith('understand:');
+    const prompt = normalizeKey(understood ? en : es);
+    const exists = (generated: typeof state.lab.generated) =>
+      tasksFor(item, generated).some((task) => normalizeKey(task.prompt) === prompt) ||
+      item.occurrences.some(({ pair }) => pair && normalizeKey(understood ? pair.en : pair.es) === prompt);
+    if (exists(state.lab.generated)) {
+      setStatus('Ya hay una consigna con esa frase.');
+      return;
+    }
+    setSaving(true);
+    const example = { id: newAttemptId(), key: item.key, at: Date.now(), en: [en], es };
+    try {
+      const ok = await update((latest) => exists(latest.lab.generated) ? {} : ({
+        lab: { ...latest.lab, generated: [...latest.lab.generated, example].slice(-300) },
+      }), true);
+      setStatus(ok ? 'Ejemplo disponible para repasar.' : 'No se pudo guardar el ejemplo.');
+      if (ok) { setEnglish(''); setSpanish(''); }
+    } catch {
+      setStatus('No se pudo guardar el ejemplo.');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <details className="card">
+    <summary>Agregar una frase nueva de práctica</summary>
+    <form className="stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <label className="field">Frase en inglés<input lang="en" value={english} maxLength={600} onChange={(event) => setEnglish(event.target.value)} /></label>
+      <label className="field">Traducción en español<input lang="es" value={spanish} maxLength={600} onChange={(event) => setSpanish(event.target.value)} /></label>
+      <button type="submit" className="chip" disabled={saving || !english.trim() || !spanish.trim()}>Guardar ejemplo</button>
+      {status && <p role="status" className="muted small">{status}</p>}
+    </form>
+  </details>;
 }

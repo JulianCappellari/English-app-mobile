@@ -45,8 +45,10 @@ Para agregar oraciones: una línea `inglés | español | otra traducción válid
 
 Pestaña **Dificultades**: reúne lo que escribiste mal, lo que marcaste como «No sabía / usé traductor» y lo que agregues a mano, y lo repasa con frases nuevas.
 
-- **Se llena sola** desde la práctica y desde Palabras. En cada corrección ves qué se guardó y podés quitar lo que no era un error.
-- **Importar** acepta un Word (`.docx`, la negrita cuenta como consultado), texto pegado con `**marcas**` o, con clave de Claude, una captura. Siempre revisás antes de guardar.
+- **Se llena sola** desde la práctica y desde Palabras. **Comprensión EN → ES** repasa cambios de sentido. La gramática y la producción en inglés tienen su propio repaso.
+- **No sabía / usé traductor** permite marcar una expresión de varias palabras. Si la marcás después de corregir, se actualiza el intento y queda registrado como asistido.
+- **Importar** acepta Word (`.docx`), texto pegado con `**marcas**` o una captura con Claude. Si una expresión queda sin significado ni contexto suficiente, la vista previa te pide que lo completes.
+- **Agregar una frase nueva de práctica** guarda tu propio ejemplo bilingüe en la ficha de una dificultad.
 - **Dominado** exige aciertos sin ayuda en varios días y frases distintas.
 - Las explicaciones y ejercicios propios están en `src/content/lab-concepts.ts` y `lab-words.ts`.
 
@@ -61,6 +63,6 @@ En Ajustes podés cargar tu clave de la API de Claude para transcribir el manusc
 - **Dictado** usa la voz de inglés del dispositivo. En **Cómo suena** podés grabar y reproducir tu voz en una sesión HTTPS o localhost si permitís el micrófono.
 - **Conectores**: ocho grupos (sumar, contraste, causa, consecuencia, historia, tiempo, propósito y opinión), para traducir y para repasar en «Palabras».
 - **Temario básico**: 19 temas más (plurales, posesivo, preposiciones, casa, comida, viajes, indicaciones y otros), en «Gramática básica» y «Vocabulario».
-- **Conversaciones**: 18 situaciones reales (viaje a Londres, hotel, restaurante, farmacia, teléfono…) con dos diálogos cada una. La otra persona habla en inglés y vos contestás escribiendo (`src/content/situations.ts`).
+- **Conversaciones**: 18 situaciones reales (viaje a Londres, hotel, restaurante, farmacia, teléfono…) con tres diálogos cada una. La otra persona habla en inglés y vos contestás escribiendo (`src/content/situations.ts`).
 - **Antes de practicar** un tema se muestran su explicación, consejos, el error típico y ejemplos (`src/content/intros.ts`).
-- **Examen B2** entrena el formato de las partes 1 a 4 de Use of English con los temas del curso: práctica por parte o simulacro de 30 preguntas con reloj. Es material propio (123 preguntas), no exámenes de Cambridge, y no reemplaza la preparación de Reading, Writing, Listening y Speaking. Se agregan preguntas en `src/content/exam.ts`.
+- **Examen B2** ofrece simulacros de 30 preguntas con reloj, seis textos de ocho huecos para las partes 1 a 3 y transformaciones para la parte 4. Hay 171 preguntas de elaboración propia. Podés elegir también la práctica por frases sueltas. El contenido vive en `src/content/exam.ts` y `src/content/exam-passages.ts`.

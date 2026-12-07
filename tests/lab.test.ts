@@ -5,13 +5,13 @@ import { SHEETS } from '../src/content/lab-words';
 import { analyzeAnswer, consultedFindings } from '../src/domain/lab/analyze';
 import { analyzeImport, splitSolved } from '../src/domain/lab/importer';
 import {
-  addFindings, confirmItem, emptyLab, isDue, priority, recordReview, removeOccurrence, sessionItems, summary, voidReview,
+  addFindings, confirmItem, emptyLab, isDue, markPracticeHelp, priority, recordReview, removeOccurrence, sessionItems, summary, voidReview,
   type Difficulty, type Finding, type Lab, type ReviewInput,
 } from '../src/domain/lab/model';
-import { evaluate, nextTask, parsePractice, tasksFor } from '../src/domain/lab/tasks';
+import { evaluate, needsMeaning, nextTask, parsePractice, tasksFor } from '../src/domain/lab/tasks';
 import { documentXml, markBold, paragraphsFromXml } from '../src/services/docx';
 import { soundOf } from '../src/domain/pronounce';
-import { recordPractice } from '../src/services/lab';
+import { practiceFindings, recordPractice, type PracticeEvent } from '../src/services/lab';
 import { initialState, parseBackup, sanitize } from '../src/services/storage';
 
 const DAY = 86_400_000;
@@ -83,6 +83,31 @@ describe('lo consultado', () => {
 });
 
 describe('repaso espaciado', () => {
+  it('recalcula la agenda si se anula un error antiguo después de otro repaso', () => {
+    const start = one();
+    const id = first(start).id;
+    const initial = recordReview(start, id, review('first'), START + DAY);
+    const wrong = recordReview(initial, id, review('wrong', { outcome: 'wrong' }), START + 2 * DAY);
+    const reviewed = recordReview(wrong, id, review('later'), START + 8 * DAY);
+    const expected = recordReview(initial, id, review('later'), START + 8 * DAY);
+    const undone = voidReview(reviewed, id, 'wrong');
+    expect(first(undone).srs).toEqual(first(expected).srs);
+    expect(first(undone).reviews.find((entry) => entry.id === 'later')?.before).toEqual(first(initial).srs);
+
+    const falseDetection = addFindings(initial, analyzeAnswer('I live here since two years', [], source).findings, 'wrong-mark', START + 2 * DAY);
+    const afterDetection = recordReview(falseDetection, id, review('later'), START + 8 * DAY);
+    const revised = removeOccurrence(afterDetection, id, first(falseDetection).occurrences[0].id);
+    expect(first(revised).srs).toEqual(first(expected).srs);
+  });
+
+  it('retira el crédito autónomo de una respuesta que se marcó con ayuda después', () => {
+    const start = one();
+    const id = first(start).id;
+    const initial = recordReview(start, id, review(`turn:${id}`), START + DAY);
+    const revised = markPracticeHelp(initial, 'turn');
+    expect(first(revised).reviews[0]).toMatchObject({ help: true, autonomous: false });
+    expect(first(revised).srs.wins).toEqual([]);
+  });
   it('detecta una dificultad existente en lugar de duplicarla', () => {
     const lab = addFindings(one(), analyzeAnswer('I live here since two years', [], source).findings, 'b', START);
     expect(lab.items.filter((item) => item.conceptId === 'since-for-ago')).toHaveLength(1);
@@ -146,6 +171,36 @@ describe('repaso espaciado', () => {
 });
 
 describe('contenido y consignas', () => {
+  it('una confusión de significado en EN→ES vuelve con una consigna nueva en el mismo sentido', () => {
+    const exercise = { id: 'probe', topicId: 'u2', patternId: 'u2.0', kind: 'sentence' as const, en: ["I didn't go to the cinema yesterday."], es: ['No fui al cine ayer.'] };
+    const event: PracticeEvent = { exercise, direction: 'en-es', clean: false, marks: [], answers: [{ text: 'Fui al cine ayer.', references: exercise.es }] };
+    expect(practiceFindings(event)[0]).toMatchObject({ key: 'understand:negation', nature: 'confirmed' });
+    const lab = recordPractice(emptyLab(), event, 'turn', START);
+    expect(sessionItems(lab, 'grammar', START)).toEqual([]);
+    expect(sessionItems(lab, 'understanding', START)).toHaveLength(1);
+    const task = nextTask(first(lab))!;
+    expect(task.lang).toBe('es');
+    expect(task.prompt).not.toBe(exercise.en[0]);
+    expect(evaluate(task, task.accepted[0]).outcome).toBe('right');
+  });
+
+  it('pide el significado al importar una expresión sin contexto y la vuelve practicable cuando se completa', () => {
+    const candidate = analyzeImport({ name: 'Ejemplo ficticio', mine: 'I would like **a seat beside you**.', model: '', spanish: '' })[0];
+    expect(needsMeaning(candidate.finding)).toBe(true);
+    const finding = { ...candidate.finding, meaning: 'un asiento a tu lado' };
+    expect(needsMeaning(finding)).toBe(false);
+    const lab = addFindings(emptyLab(), [finding], 'import', START);
+    expect(nextTask(first(lab))?.prompt).toBe(finding.meaning);
+    const example = { id: 'context', key: first(lab).key, es: 'Hay un asiento a tu lado.', en: ['There is a seat beside you.'], at: START };
+    expect(tasksFor(first(lab), [example]).some((task) => task.prompt === example.es)).toBe(true);
+  });
+
+  it('conserva una pista bilingüe del ejercicio si la expresión consultada aún no tiene significado propio', () => {
+    const exercise = { id: 'context', topicId: 'u2', patternId: 'u2.0', kind: 'sentence' as const, en: ['I would like a seat beside you.'], es: ['Quisiera un asiento a tu lado.'] };
+    const event: PracticeEvent = { exercise, direction: 'en-es', clean: false, marks: ['a seat beside you'], answers: [] };
+    const lab = recordPractice(emptyLab(), event, 'turn', START);
+    expect(nextTask(first(lab))).toMatchObject({ prompt: exercise.es[0], original: true });
+  });
   it('cada ejercicio propio acepta su respuesta modelo y sus variantes', () => {
     for (const practice of [...CONCEPTS.map((c) => c.practice), ...SHEETS.map((s) => s.practice)]) {
       for (const line of parsePractice(practice)) {

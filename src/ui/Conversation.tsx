@@ -7,6 +7,7 @@ import { recordPractice, type PracticeEvent } from '../services/lab';
 import { newAttemptId, recordTranslation } from '../services/progress';
 import { Listen, Pronounce, RedPen } from './parts';
 import { useStore } from './store';
+import { Icon } from './icons';
 
 interface Checked { answer: string; correction: Correction }
 
@@ -34,7 +35,7 @@ export function Conversation({ topicId, index, onExit }: { topicId: string; inde
   return (
     <main className="screen">
       <header className="bar">
-        <button type="button" className="icon" onClick={onExit} aria-label="Salir de la conversación">✕</button>
+        <button type="button" className="icon" onClick={onExit} aria-label="Salir de la conversación"><Icon name="close" /></button>
         <span className="topic">{dialogue.title}</span>
         <span className="count" aria-label={`Turnos: ${done.length} de ${yours.length}`}>{done.length}/{yours.length}</span>
       </header>
@@ -128,7 +129,7 @@ function Reply({ topicId, line, onDone }: { topicId: string; line: Line; onDone:
       {!revealed && (
         <form onSubmit={(event) => { event.preventDefault(); check(); }}>
           <label className="sr-only" htmlFor="reply">Tu respuesta en inglés</label>
-          <textarea id="reply" lang="en" rows={3} value={text} autoCapitalize="sentences" autoCorrect="off" spellCheck={false}
+          <textarea id="reply" className="paper" lang="en" rows={3} value={text} autoCapitalize="sentences" autoCorrect="off" spellCheck={false}
             placeholder="Escribí tu respuesta…" onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); check(); } }} />
           <button type="submit" className="primary" disabled={!text.trim()}>Responder</button>

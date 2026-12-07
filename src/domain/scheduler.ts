@@ -32,6 +32,12 @@ export function updateSkill(skill: Skill | undefined, outcome: Outcome, now: num
   return { hits: s.hits * DECAY + gain, misses: s.misses * DECAY + (1 - gain), seen: s.seen + 1, lastAt: now };
 }
 
+/** Cambia un acierto pleno a práctica con ayuda sin volver a contar el intento. */
+export function discountAssisted(skill: Skill, later: number): Skill {
+  const half = 0.5 * DECAY ** later;
+  return { ...skill, hits: Math.max(0, skill.hits - half), misses: skill.misses + half };
+}
+
 /** Elige el próximo tema: debilidad + tiempo sin verlo + novedad, sin repetir el anterior. */
 export function chooseTopic(topicIds: string[], skills: Record<string, Skill>, previous: string | undefined, now: number, rng: Rng): string {
   const pool = topicIds.length > 1 ? topicIds.filter((id) => id !== previous) : topicIds;

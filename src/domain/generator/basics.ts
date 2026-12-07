@@ -42,6 +42,13 @@ leaf|leaves|hoja|hojas|f|on the floor|en el piso
 box|boxes|caja|cajas|f|under the bed|abajo de la cama
 baby|babies|bebé|bebés|m|in the room|en la habitación
 shelf|shelves|estante|estantes|m|on that wall|en esa pared
+tooth|teeth|diente|dientes|m|in the glass|en el vaso
+wolf|wolves|lobo|lobos|m|in the forest|en el bosque
+tomato|tomatoes|tomate|tomates|m|in the basket|en la canasta
+glass|glasses|vaso|vasos|m|on the shelf|en el estante
+city|cities|ciudad|ciudades|f|on this map|en este mapa
+bus|buses|colectivo|colectivos|m|at the station|en la estación
+deer|deer|ciervo|ciervos|m|near the river|cerca del río
 `);
 const IRREGULAR_FRAMES = rows(`
 My feet are very cold.|Tengo los pies muy fríos./Mis pies están muy fríos.
@@ -80,6 +87,16 @@ this chair|esta silla|es|comfortable|cómoda
 the music|la música|está|loud|fuerte
 her new job|su trabajo nuevo|es|interesting|interesante
 our neighbour|nuestro vecino|es|quiet|callado
+the test|la prueba|era|easy|fácil
+my new phone|mi teléfono nuevo|es|expensive|caro
+that street|esa calle|es|dangerous|peligrosa
+your house|tu casa|es|nice|linda
+the match|el partido|era|exciting|emocionante
+this book|este libro|es|boring|aburrido
+the library|la biblioteca|está|quiet|tranquila
+the coffee|el café|está|strong|fuerte
+his dog|su perro|es|clever|inteligente
+the journey|el viaje|era|tiring|cansador
 `);
 const LIKED = rows(`
 this song|esta canción
@@ -87,6 +104,12 @@ your new jacket|tu campera nueva
 that restaurant|ese restaurante
 my English teacher|mi profesor de inglés
 this neighbourhood|este barrio
+this film|esta película
+your idea|tu idea
+my new job|mi trabajo nuevo
+that café|ese café
+her accent|su acento
+this weather|este clima
 `);
 const quality = (adverb: string, spanish: string[], tip: string): Pattern =>
   from(QUALITIES, ([s, sEs, verb, adj, adjEs]) => {
@@ -124,6 +147,10 @@ my brother|mi hermano
 my dad|mi papá
 my boyfriend|mi novio
 my grandfather|mi abuelo
+my best friend|mi mejor amigo
+my uncle|mi tío
+my neighbour|mi vecino
+my son|mi hijo
 `);
 
 const FEELING: Pattern[] = [
@@ -152,6 +179,14 @@ dentist|dentista|dentista|looks after your teeth|cuida los dientes|in a clinic|e
 vet|veterinario|veterinaria|looks after animals|cuida animales|in a clinic|en una clínica
 pilot|piloto|piloto|flies planes|maneja aviones|for an airline|para una aerolínea
 builder|albañil|albañil|builds houses|construye casas|for a small company|para una empresa chica
+plumber|plomero|plomera|fixes pipes|arregla caños|for a small company|para una empresa chica
+journalist|periodista|periodista|writes the news|escribe noticias|for a newspaper|para un diario
+photographer|fotógrafo|fotógrafa|takes photos|saca fotos|in a studio|en un estudio
+mechanic|mecánico|mecánica|repairs cars|arregla autos|in a garage|en un taller
+architect|arquitecto|arquitecta|designs buildings|diseña edificios|in an office|en una oficina
+gardener|jardinero|jardinera|looks after gardens|cuida jardines|in a park|en un parque
+librarian|bibliotecario|bibliotecaria|helps people find books|ayuda a encontrar libros|in a library|en una biblioteca
+accountant|contador|contadora|looks after money|lleva las cuentas|for a bank|para un banco
 `);
 // persona | es | género
 const FAMILY = rows(`
@@ -161,6 +196,9 @@ my sister|mi hermana|f
 my uncle|mi tío|m
 my aunt|mi tía|f
 my brother|mi hermano|m
+my cousin|mi primo|m
+my grandmother|mi abuela|f
+my best friend|mi mejor amiga|f
 `);
 const jobFor = (row: string[], gender: string) => row[gender === 'm' ? 1 : 2];
 
@@ -194,6 +232,14 @@ hand in the project|entregar el proyecto
 read two chapters|leer dos capítulos
 go to a meeting|ir a una reunión
 take some notes|tomar algunos apuntes
+write an essay|escribir un ensayo
+answer these emails|contestar estos correos
+talk to the teacher|hablar con el profesor
+update my CV|actualizar mi currículum
+print the documents|imprimir los documentos
+practise the presentation|practicar la presentación
+correct some mistakes|corregir algunos errores
+pay the course fee|pagar la cuota del curso
 `);
 const DEADLINES = rows(`
 before Friday|antes del viernes
@@ -201,6 +247,10 @@ today|hoy
 this afternoon|esta tarde
 tomorrow morning|mañana a la mañana
 this week|esta semana
+before lunch|antes del almuerzo
+by Monday|para el lunes
+next week|la semana que viene
+after class|después de clase
 `);
 const STUDY_FACTS = rows(`
 I work from nine to five.|Trabajo de nueve a cinco.
@@ -211,6 +261,13 @@ I passed all my exams last term.|Aprobé todos los exámenes el cuatrimestre pas
 We have a meeting every Monday.|Tenemos una reunión todos los lunes.
 How is your course going?|¿Cómo va tu curso?
 I am looking for a better job.|Estoy buscando un trabajo mejor.
+I am doing a degree in engineering.|Estoy estudiando ingeniería.
+She got a promotion last month.|A ella la ascendieron el mes pasado.
+He works the night shift.|Él trabaja en el turno noche.
+We are not allowed to use phones in class.|No nos dejan usar el teléfono en clase.
+My classes start at six.|Mis clases empiezan a las seis.
+I have been working here for two years.|Hace dos años que trabajo acá.
+The teacher gives us a lot of homework.|El profesor nos da mucha tarea.
 `);
 const task = (en: (t: string, d: string) => string, es: (t: string, d: string) => string[], tip: string): Pattern => (rng) => {
   const [t, tEs] = pick(rng, TASKS);
@@ -239,6 +296,16 @@ playing video games|jugar videojuegos
 listening to music|escuchar música
 watching films|mirar películas
 taking photos|sacar fotos
+painting|pintar
+fishing|pescar
+running|correr
+baking|hornear
+skiing|esquiar
+camping|acampar
+collecting coins|coleccionar monedas
+playing the piano|tocar el piano
+going to the theatre|ir al teatro
+learning languages|aprender idiomas
 `);
 const INTERESTS = rows(`
 history|la historia
@@ -247,6 +314,11 @@ science|la ciencia
 music|la música
 technology|la tecnología
 nature|la naturaleza
+politics|la política
+photography|la fotografía
+literature|la literatura
+architecture|la arquitectura
+space|el espacio
 `);
 const hobby = (en: (h: string) => string[], es: (h: string) => string[], tip: string): Pattern =>
   from(HOBBIES, ([h, hEs]) => make(en(h), es(hEs), tip));
@@ -274,6 +346,11 @@ have a shower at night|has a shower at night|me baño a la noche|se baña a la n
 drink coffee in the morning|drinks coffee in the morning|tomo café a la mañana|toma café a la mañana
 study in the library|studies in the library|estudio en la biblioteca|estudia en la biblioteca
 go to bed late|goes to bed late|me acuesto tarde|se acuesta tarde
+take the bus|takes the bus|tomo el colectivo|toma el colectivo
+have a coffee after lunch|has a coffee after lunch|tomo un café después de almorzar|toma un café después de almorzar
+watch the news|watches the news|miro las noticias|mira las noticias
+do the washing-up|does the washing-up|lavo los platos|lava los platos
+go running|goes running|salgo a correr|sale a correr
 `);
 const FREQUENCY = rows(`
 always|siempre
@@ -323,6 +400,11 @@ my brother|mi hermano
 my mother|mi mamá
 my teacher|mi profesor
 my neighbour|mi vecino
+Lucy|Lucy
+my father|mi papá
+my boss|mi jefe
+my cousin|mi primo
+my grandmother|mi abuela
 `);
 // dueño plural con su posesivo | es
 const PLURAL_OWNERS = rows(`
@@ -334,6 +416,10 @@ my neighbours'|mis vecinos
 the children's|los chicos
 the men's|los hombres
 the women's|las mujeres
+my cousins'|mis primos
+the teachers'|los profesores
+my grandparents'|mis abuelos
+the boys'|los chicos
 `);
 // cosa | es | demostrativo
 const THINGS = rows(`
@@ -345,6 +431,10 @@ bag|bolso|este es el
 bike|bici|esta es la
 phone|teléfono|este es el
 camera|cámara|esta es la
+laptop|computadora|esta es la
+garden|jardín|este es el
+office|oficina|esta es la
+bedroom|dormitorio|este es el
 `);
 const owned = (en: (o: string, t: string) => string, es: (o: string, t: string, demo: string) => string[], owners: [string, string][], tip: string): Pattern => (rng) => {
   const [owner, ownerEs] = pick(rng, owners);
@@ -368,6 +458,10 @@ my exam|mi examen
 the meeting|la reunión
 the party|la fiesta
 the class|la clase
+the interview|la entrevista
+the wedding|el casamiento
+the match|el partido
+my appointment|mi turno
 `);
 const AT = rows(`
 at seven o'clock|a las siete
@@ -375,6 +469,9 @@ at midnight|a la medianoche
 at half past nine|a las nueve y media
 at the weekend|el fin de semana
 at night|a la noche/de noche
+at ten o'clock|a las diez
+at half past four|a las cuatro y media
+at lunchtime|a la hora del almuerzo
 `);
 const ON = rows(`
 on Monday|el lunes
@@ -382,6 +479,9 @@ on Friday night|el viernes a la noche
 on Saturday morning|el sábado a la mañana
 on Sunday|el domingo
 on my birthday|el día de mi cumpleaños
+on Tuesday afternoon|el martes a la tarde
+on Thursday|el jueves
+on Wednesday|el miércoles
 `);
 const IN = rows(`
 in July|en julio
@@ -389,6 +489,10 @@ in the morning|a la mañana/por la mañana
 in the afternoon|a la tarde/por la tarde
 in winter|en invierno
 in two days|en dos días/dentro de dos días
+in December|en diciembre
+in spring|en primavera
+in September|en septiembre
+in three weeks|en tres semanas/dentro de tres semanas
 `);
 const when = (times: string[][], tip: string): Pattern => (rng) => {
   const [event, eventEs] = pick(rng, EVENTS);
@@ -417,6 +521,9 @@ Tom is|Tom está
 my parents are|mis padres están
 I am|estoy
 we are|estamos
+Lucy is|Lucy está
+my friends are|mis amigos están
+my boss is|mi jefe está
 `);
 const AT_PLACES = rows(`
 at home|en casa
@@ -424,6 +531,10 @@ at work|en el trabajo
 at school|en la escuela
 at the station|en la estación
 at the airport|en el aeropuerto
+at university|en la universidad
+at the bus stop|en la parada
+at a party|en una fiesta
+at the dentist's|en el dentista
 `);
 const IN_PLACES = rows(`
 in the kitchen|en la cocina
@@ -431,6 +542,10 @@ in London|en Londres
 in bed|en la cama
 in the car|en el auto
 in the garden|en el jardín
+in the office|en la oficina
+in Spain|en España
+in the living room|en el living
+in the library|en la biblioteca
 `);
 const DESTINATIONS = rows(`
 to school|a la escuela
@@ -439,12 +554,20 @@ to the cinema|al cine
 to London|a Londres
 to the supermarket|al supermercado
 home|a casa
+to the dentist|al dentista
+to the station|a la estación
+to Spain|a España
+to the library|a la biblioteca
+to the gym|al gimnasio
 `);
 const GOING = rows(`
 tonight|esta noche
 tomorrow|mañana
 after lunch|después de almorzar
 this afternoon|esta tarde
+on Friday|el viernes
+next week|la semana que viene
+later|más tarde
 `);
 const located = (places: string[][], tip: string): Pattern => (rng) => {
   const [who, whoEs] = pick(rng, PEOPLE);
@@ -474,6 +597,9 @@ the cat|el gato
 the dog|el perro
 the ball|la pelota
 the rabbit|el conejo
+the mouse|el ratón
+the bag|el bolso
+the shoe|el zapato
 `);
 const SPOTS = rows(`
 the sofa|el sofá
@@ -482,6 +608,9 @@ the table|la mesa
 the tree|el árbol
 the box|la caja
 the chair|la silla
+the wardrobe|el ropero
+the desk|el escritorio
+the armchair|el sillón
 `);
 const POSITIONS = rows(`
 behind|detrás de/atrás de
@@ -497,6 +626,11 @@ the library|la biblioteca
 the supermarket|el supermercado
 the park|la plaza
 the hospital|el hospital
+the school|la escuela
+the church|la iglesia
+the cinema|el cine
+the station|la estación
+the bakery|la panadería
 `);
 const MOVERS = rows(`
 the dog ran|el perro salió corriendo|el perro entró corriendo
@@ -508,6 +642,9 @@ the house|la casa
 the room|la habitación
 the kitchen|la cocina
 the garden|el jardín
+the shop|el negocio
+the office|la oficina
+the garage|el garaje
 `);
 const three = (rng: Rng) => {
   const first = pick(rng, BUILDINGS);
@@ -560,6 +697,10 @@ London|Londres
 Madrid|Madrid
 your city|tu ciudad
 Scotland|Escocia
+Rome|Roma
+Paris|París
+the mountains|la montaña
+Spain|España
 `);
 
 const CLIMATE: Pattern[] = [
@@ -589,12 +730,20 @@ go shopping|voy de compras|ir de compras
 do yoga|hago yoga|hacer yoga
 go fishing|voy a pescar|ir a pescar
 watch series|miro series|mirar series
+go dancing|voy a bailar|ir a bailar
+go camping|voy de campamento|ir de campamento
+play board games|juego juegos de mesa|jugar juegos de mesa
+go to the theatre|voy al teatro|ir al teatro
+do puzzles|hago rompecabezas|hacer rompecabezas
+ride a bike|ando en bici|andar en bici
 `);
 const FREE = rows(`
 at the weekend|los fines de semana/el fin de semana
 in my free time|en mi tiempo libre
 on Sundays|los domingos
 after work|después del trabajo
+on Saturday nights|los sábados a la noche
+in the summer|en el verano
 `);
 
 const FUN: Pattern[] = [
@@ -620,6 +769,14 @@ climbed a mountain|climbed a mountain|climb a mountain|escalé una montaña|esca
 flew in a helicopter|flown in a helicopter|fly in a helicopter|volé en helicóptero|volaste en helicóptero
 saw a whale|seen a whale|see a whale|vi una ballena|viste una ballena
 won a prize|won a prize|win a prize|gané un premio|ganaste un premio
+sang in public|sung in public|sing in public|canté en público|cantaste en público
+drove a truck|driven a truck|drive a truck|manejé un camión|manejaste un camión
+ate octopus|eaten octopus|eat octopus|comí pulpo|comiste pulpo
+broke a bone|broken a bone|break a bone|me rompí un hueso|te rompiste un hueso
+lost a passport|lost a passport|lose a passport|perdí un pasaporte|perdiste un pasaporte
+ran a marathon|run a marathon|run a marathon|corrí una maratón|corriste una maratón
+travelled alone|travelled alone|travel alone|viajé solo/viajé sola|viajaste solo/viajaste sola
+took part in a competition|taken part in a competition|take part in a competition|participé en una competencia|participaste en una competencia
 `);
 const AGO = rows(`
 yesterday|ayer
@@ -627,6 +784,9 @@ last weekend|el fin de semana pasado
 last summer|el verano pasado
 two years ago|hace dos años
 last month|el mes pasado
+last year|el año pasado
+a week ago|hace una semana
+in January|en enero
 `);
 
 const EXPERIENCES: Pattern[] = [
@@ -662,6 +822,8 @@ big|grande|grande
 small|chico|chica
 beautiful|lindo|linda
 bright|luminoso|luminosa
+new|nuevo|nueva
+tidy|ordenado|ordenada
 `);
 const FLOORS = rows(`
 upstairs|arriba
@@ -698,6 +860,13 @@ mirror|espejo|m|bathroom|el baño
 lamp|lámpara|f|study|el estudio
 desk|escritorio|m|bedroom|el dormitorio
 carpet|alfombra|f|living room|el living
+bookcase|biblioteca|f|study|el estudio
+sink|pileta|f|kitchen|la cocina
+shower|ducha|f|bathroom|el baño
+painting|cuadro|m|living room|el living
+television|televisor|m|living room|el living
+clock|reloj|m|kitchen|la cocina
+pillow|almohada|f|bedroom|el dormitorio
 `);
 
 const OBJECTS: Pattern[] = [
@@ -725,6 +894,11 @@ meat|carne
 water|agua
 coffee|café
 butter|manteca
+sugar|azúcar
+salt|sal
+oil|aceite
+flour|harina
+ice cream|helado
 `);
 const COUNTABLE = rows(`
 eggs|huevos|m
@@ -733,6 +907,11 @@ potatoes|papas|f
 tomatoes|tomates|m
 onions|cebollas|f
 bananas|bananas|f
+carrots|zanahorias|f
+oranges|naranjas|f
+lemons|limones|m
+sandwiches|sándwiches|m
+peppers|morrones|m
 `);
 const MEALS = rows(`
 toast|tostadas|breakfast|desayuno|el|desayuno
@@ -770,6 +949,11 @@ try the local food|probar la comida del lugar
 stay in a small hotel|quedarnos en un hotel chico
 relax on the beach|relajarnos en la playa
 walk around the old town|caminar por el casco antiguo
+see the old castle|ver el castillo antiguo
+hire a car|alquilar un auto
+visit some museums|visitar algunos museos
+go to the market|ir al mercado
+take a lot of photos|sacar muchas fotos
 `);
 const BEFORE_TRIP = rows(`
 book a room|reservar una habitación
@@ -778,6 +962,10 @@ buy a plane ticket|comprar un pasaje de avión
 renew my passport|renovar el pasaporte
 check the timetable|revisar los horarios
 change some money|cambiar plata
+book the tickets|reservar los pasajes
+buy travel insurance|comprar un seguro de viaje
+charge my phone|cargar el teléfono
+print the boarding pass|imprimir la tarjeta de embarque
 `);
 const PLACES_TO = rows(`
 Rome|Roma
@@ -785,6 +973,9 @@ London|Londres
 Paris|París
 the coast|la costa
 the mountains|la montaña
+Madrid|Madrid
+Spain|España
+Scotland|Escocia
 `);
 const TRANSPORT = rows(`
 plane|avión
@@ -814,6 +1005,12 @@ police station|la comisaría
 bus stop|la parada de colectivo
 supermarket|el supermercado
 library|la biblioteca
+chemist|la farmacia
+hospital|el hospital
+church|la iglesia
+theatre|el teatro
+bakery|la panadería
+town hall|la municipalidad
 `);
 const ORDINAL = rows(`
 first|primera
@@ -829,6 +1026,9 @@ the traffic lights|el semáforo
 the corner|la esquina
 the church|la iglesia
 the bridge|el puente
+the bank|el banco
+the roundabout|la rotonda
+the supermarket|el supermercado
 `);
 
 const DIRECTIONS: Pattern[] = [

@@ -5,6 +5,7 @@ import { reviewForMistake, skillKey } from '../services/progress';
 import { currentStreak, dayKey, GOALS, initialState, loadAi, MODELS, parseBackup, saveAi, type State } from '../services/storage';
 import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
+import { Icon } from './icons';
 
 const GROUPS = ['Unidades', 'Grammar Bank', 'Gramática básica', 'Conectores', 'Vocabulario', 'Viaje a Londres', 'Situaciones'] as const;
 const current = (s?: Skill) => retention(s, Date.now());
@@ -17,50 +18,85 @@ function Meter({ value, label }: { value: number; label: string }) {
   );
 }
 
+/** Busca sin distinguir mayúsculas ni tildes. */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+function Ring({ done, goal }: { done: number; goal: number }) {
+  const length = 2 * Math.PI * 42;
+  return (
+    <span className="ring" role="meter" aria-label="Objetivo diario" aria-valuenow={Math.min(done, goal)} aria-valuemin={0} aria-valuemax={goal}>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle className="track" cx="50" cy="50" r="42" />
+        {done > 0 && <circle className="done" cx="50" cy="50" r="42" strokeDasharray={length} strokeDashoffset={length * (1 - Math.min(done / goal, 1))} />}
+      </svg>
+      <b>{done}<small>{done > goal ? 'hoy' : `de ${goal}`}</small></b>
+    </span>
+  );
+}
+
 export function Home({ start }: { start: (s: Session) => void }) {
   const { state } = useStore();
+  const [query, setQuery] = useState('');
   const done = state.today.day === dayKey() ? state.today.count : 0;
+  const left = Math.max(state.goal - done, 0);
+  const streak = currentStreak(state);
   const weak = Object.entries(state.skills).filter(([, s]) => current(s) < 0.65).sort((a, b) => current(a[1]) - current(b[1])).slice(0, 3);
   const due = state.retries.filter((retry) => retryDue(retry, state.answered, Date.now())).length;
+  const found = query.trim() ? TOPICS.filter((t) => fold(`${t.title} ${t.group}`).includes(fold(query.trim()))) : null;
+  const topicRow = (t: (typeof TOPICS)[number]) => (
+    <button key={t.id} type="button" className="row-link" onClick={() => start({ mode: 'topic', topicId: t.id })}>
+      <span>{t.title}</span>
+      <Icon name="chevron" size={18} />
+    </button>
+  );
   return (
     <main className="screen">
-      <header className="title">
+      <header className="masthead">
         <h1 tabIndex={-1}>Mi cuaderno</h1>
-        <p className="muted">{currentStreak(state) ? `Racha: ${currentStreak(state)} ${currentStreak(state) === 1 ? 'día' : 'días'}` : 'Empezá tu racha hoy'}</p>
+        <p className="streak"><Icon name="flame" />{streak ? `Racha: ${streak} ${streak === 1 ? 'día' : 'días'}` : 'Empezá tu racha hoy'}</p>
       </header>
 
-      <section className="card goal">
-        <p><strong>{done}</strong> de {state.goal} respuestas hoy</p>
-        <Meter value={Math.min(done / state.goal, 1)} label="Objetivo diario" />
+      <section className="hero">
+        <Ring done={done} goal={state.goal} />
+        <div>
+          <h2>{!left ? 'Objetivo cumplido' : done ? `Te faltan ${left}` : 'Tu práctica de hoy'}</h2>
+          <p>Mezcla temas y vuelve más seguido sobre lo que te cuesta.</p>
+        </div>
         <button type="button" className="primary" onClick={() => start({ mode: 'mix' })}>Practicar</button>
-        <p className="muted small">Mezcla temas y vuelve más seguido sobre lo que te cuesta.</p>
       </section>
 
       {(state.retries.length > 0 || state.mistakes.length > 0) && (
-        <button type="button" className="card link" onClick={() => start(state.retries.length
+        <button type="button" className="action" onClick={() => start(state.retries.length
           ? { mode: 'review' }
           : { mode: 'review', target: reviewForMistake(state, state.mistakes[0]) })}>
-          <strong>Practicar mis errores</strong>
-          <span className="muted">{due ? `${due} para repasar ahora` : 'Volvé sobre una dificultad reciente'}</span>
+          <Icon name="repeat" size={26} />
+          <span>
+            Practicar mis errores
+            <small>{due ? 'Hay para repasar ahora' : 'Volvé sobre una dificultad reciente'}</small>
+          </span>
+          {!!due && <span className="badge">{due}</span>}
         </button>
       )}
 
-      <button type="button" className="card link" onClick={() => start({ mode: 'conversation' })}>
-        <strong>Conversaciones</strong>
-        <span className="muted">Situaciones reales: hotel, restaurante, farmacia, teléfono…</span>
+      <button type="button" className="action" onClick={() => start({ mode: 'conversation' })}>
+        <Icon name="chat" size={26} />
+        <span>
+          Conversaciones
+          <small>Hotel, restaurante, farmacia, teléfono…</small>
+        </span>
+        <Icon name="chevron" size={18} />
       </button>
-      <button type="button" className="card link" onClick={() => start({ mode: 'exam' })}>
-        <strong>Examen B2</strong>
-        <span className="muted">Use of English con tus temas y simulacro con reloj</span>
-      </button>
-      <button type="button" className="card link" onClick={() => start({ mode: 'texts' })}>
-        <strong>Textos cortos</strong>
-        <span className="muted">Varias estructuras juntas</span>
-      </button>
-      <button type="button" className="card link" onClick={() => start({ mode: 'dictation' })}>
-        <strong>Dictado</strong>
-        <span className="muted">Escuchá y escribí la frase en inglés</span>
-      </button>
+      <div className="tiles">
+        <button type="button" className="tile" onClick={() => start({ mode: 'exam' })}>
+          <Icon name="exam" size={26} />Examen B2<small>Con reloj</small>
+        </button>
+        <button type="button" className="tile" onClick={() => start({ mode: 'texts' })}>
+          <Icon name="text" size={26} />Textos<small>Cortos</small>
+        </button>
+        <button type="button" className="tile" onClick={() => start({ mode: 'dictation' })}>
+          <Icon name="headphones" size={26} />Dictado<small>De oído</small>
+        </button>
+      </div>
 
       {!!weak.length && (
         <>
@@ -75,17 +111,25 @@ export function Home({ start }: { start: (s: Session) => void }) {
       )}
 
       <h2>Elegir tema</h2>
-      {GROUPS.map((group) => (
-        <details key={group} className="card group">
-          <summary>{group}</summary>
-          {TOPICS.filter((t) => t.group === group).map((t) => (
-            <button key={t.id} type="button" className="row-link" onClick={() => start({ mode: 'topic', topicId: t.id })}>
-              <span>{t.title}</span>
-              <span aria-hidden="true">›</span>
-            </button>
-          ))}
-        </details>
-      ))}
+      <label className="search">
+        <Icon name="search" size={20} />
+        <span className="sr-only">Buscar tema</span>
+        <input type="search" value={query} placeholder="Buscar tema…" onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      {found ? (
+        <div className="card" aria-live="polite">
+          <p className="muted small">{found.length ? `${found.length} ${found.length === 1 ? 'tema' : 'temas'}` : 'Ningún tema coincide. Probá con otra palabra.'}</p>
+          {found.map(topicRow)}
+        </div>
+      ) : GROUPS.map((group) => {
+        const topics = TOPICS.filter((t) => t.group === group);
+        return (
+          <details key={group} className="card group">
+            <summary>{group}<span className="aside">{topics.length} temas</span></summary>
+            {topics.map(topicRow)}
+          </details>
+        );
+      })}
     </main>
   );
 }
@@ -134,23 +178,26 @@ export function Progress({ start }: { start: (s: Session) => void }) {
           <option value="es-en">Español → inglés</option>
         </select>
       </label>
-      {GROUPS.map((group) => (
-        <section key={group} className="card">
-          <h3>{group}</h3>
-          <ul className="mastery">
-            {TOPICS.filter((t) => t.group === group).map((t) => {
-              const s = direction === 'all' ? state.skills[t.id] : state.directionSkills[skillKey(t.id, direction)];
-              return (
+      {GROUPS.map((group) => {
+        const topics = TOPICS.filter((t) => t.group === group).map((t) => ({
+          ...t, skill: direction === 'all' ? state.skills[t.id] : state.directionSkills[skillKey(t.id, direction)],
+        }));
+        const practised = topics.filter((t) => t.skill).length;
+        return (
+          <details key={group} className="card group">
+            <summary>{group}<span className="aside">{practised} de {topics.length}</span></summary>
+            <ul className="mastery">
+              {topics.map((t) => (
                 <li key={t.id}>
                   <span>{t.title}</span>
-                  <span className="muted small">{s ? `${Math.round(current(s) * 100)}%` : 'sin practicar'}</span>
-                  <Meter value={current(s)} label={`Dominio de ${t.title}`} />
+                  <span className="muted small">{t.skill ? `${Math.round(current(t.skill) * 100)}%` : 'sin practicar'}</span>
+                  <Meter value={current(t.skill)} label={`Dominio de ${t.title}`} />
                 </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+              ))}
+            </ul>
+          </details>
+        );
+      })}
     </main>
   );
 }
@@ -260,18 +307,19 @@ export function Settings() {
         {config.key && <button type="button" className="secondary" onClick={() => setAi({ ...config, key: '', remember: false })}>Quitar clave</button>}
       </section>
 
-      <section className="card">
-        <h2>Cómo leer la pronunciación</h2>
+      <details className="card">
+        <summary>Cómo leer la pronunciación</summary>
         <ul className="notes">
           <li><b>á é í ó ú</b>: ahí va la fuerza.</li>
           <li><b>aa, ii, oo, uu, ee</b>: sonido alargado.</li>
           <li><b>th</b>: lengua entre los dientes (think).</li>
           <li><b>d</b> en "dis, dat": d suave, casi con la lengua afuera.</li>
+          <li><b>z</b> en «clóuz»: una s que vibra en la garganta, como un zumbido.</li>
           <li><b>j</b>: aire suave, no la jota fuerte (house).</li>
           <li><b>dch</b>: como la J de "John".</li>
           <li><b>‿</b>: se dicen pegadas.</li>
         </ul>
-      </section>
+      </details>
 
       <section className="card">
         <h2>Tus datos</h2>

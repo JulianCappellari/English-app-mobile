@@ -1,6 +1,8 @@
 // Une la práctica de siempre con «Mis dificultades».
 import { conceptById } from '../content/lab-concepts';
 import { analyzeAnswer, consultedFindings } from '../domain/lab/analyze';
+import { bilingualPair, comprehensionFindings, matchesComprehension } from '../domain/lab/comprehension';
+import { expandContractions } from '../domain/correct';
 import { addFindings, hash, isDue, recordReview, type Finding, type Lab } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
 
@@ -16,12 +18,16 @@ export interface PracticeEvent {
 
 /** Lo que este turno deja para repasar. Es puro: la pantalla lo usa para mostrar lo guardado. */
 export function practiceFindings({ exercise, direction, answers, marks }: PracticeEvent): Finding[] {
-  const source = { origin: 'ex:' + exercise.id, sentence: direction === 'es-en' ? exercise.es[0] : exercise.en[0] };
+  const source = {
+    origin: 'ex:' + exercise.id, sentence: direction === 'es-en' ? exercise.es[0] : exercise.en[0],
+    pair: bilingualPair(exercise.en[0], exercise.es[0]),
+  };
   // Sólo lo escrito en inglés permite detectar errores de inglés.
   const analyses = direction === 'es-en' ? answers.map((answer) => analyzeAnswer(answer.text, answer.references, source)) : [];
   const found = [
     ...consultedFindings(marks, source, analyses.flatMap((analysis) => analysis.fixes)),
     ...analyses.flatMap((analysis) => analysis.findings),
+    ...(direction === 'en-es' ? answers.flatMap((answer) => comprehensionFindings(exercise, answer.text, answer.references)) : []),
   ];
   const seen = new Set<string>();
   return found.filter((finding) => {
@@ -32,13 +38,19 @@ export function practiceFindings({ exercise, direction, answers, marks }: Practi
 
 export function recordPractice(lab: Lab, event: PracticeEvent, stamp: string, now: number): Lab {
   let next = addFindings(lab, practiceFindings(event), stamp, now);
-  if (!event.clean || event.direction !== 'es-en') return next;
+  if (!event.clean) return next;
   // Usar bien una estructura pendiente dentro de la práctica común también es un repaso.
   for (const item of lab.items) {
-    if (!isDue(item, now) || !conceptById(item.conceptId)?.match?.test(event.exercise.en[0])) continue;
+    const answer = event.answers.at(-1)?.text ?? '';
+    if (!answer || !isDue(item, now)) continue;
+    const match = conceptById(item.conceptId)?.match;
+    const isTarget = event.direction === 'en-es'
+      ? matchesComprehension(item.key, event.exercise.en[0])
+      : match && expandContractions(answer).some((reading) => match.test(reading));
+    if (!isTarget) continue;
     next = recordReview(next, item.id, {
-      id: `${stamp}:${item.id}`, activity: 'sentence', context: hash(event.exercise.es[0]),
-      answer: event.answers.at(-1)?.text ?? '', outcome: 'right', help: false, ms: 0,
+      id: `${stamp}:${item.id}`, activity: 'sentence', context: hash(event.direction === 'en-es' ? event.exercise.en[0] : event.exercise.es[0]),
+      answer, outcome: 'right', help: false, ms: 0,
     }, now);
   }
   return next;

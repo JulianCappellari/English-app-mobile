@@ -59,7 +59,7 @@ g11c|"I've never been to Rome." "Neither ___ I."|have|Neither + el auxiliar de l
 g11c|"She loves jazz." "So ___ I."|do|So + do cuando la frase está en presente simple.
 g12a|By the time we arrived, the film ___ already started.|had|Past Perfect: antes de otro hecho pasado.
 u4|Have you finished your homework ___?|yet|yet en preguntas y negativas, al final.
-u4|I have ___ finished it. I did it a minute ago.|just|just = recién.
+u4|I have ___ finished it. I did it a minute ago.|just/already|Just destaca que lo terminó recién. Already también puede indicar que ya lo terminó.
 u2|I was tired, ___ I went to bed early.|so|so = consecuencia.
 u1|Who ___ this bag belong to?|does|belong es verbo de estado: presente simple.
 v-phrasal|I'm looking forward ___ seeing you.|to|look forward to + -ing.
@@ -88,7 +88,7 @@ v-shop|Ask the shop ___ for another size.|ASSIST|assistant|-ant: la persona que 
 v-shop|This sofa is really ___.|COMFORT|comfortable|-able forma adjetivos.
 v-shop|We had to make a difficult ___.|CHOOSE|choice|choose → choice.
 v-shop|Can I make a ___ by card?|PAY|payment|pay → payment.
-v-city|The ___ of the cathedral took a hundred years.|BUILD|building/construction|build → building o construction.
+v-city|The ___ of the cathedral took a hundred years.|BUILD|building|Building viene de build y puede referirse al proceso de construir.
 v-city|The city is famous for its ___.|BEAUTIFUL|beauty|beautiful → beauty.
 v-city|Thousands of ___ come every summer.|VISIT|visitors|visit → visitor, en plural.
 v-city|The old town is ___ at night.|DANGER|dangerous|danger → dangerous.

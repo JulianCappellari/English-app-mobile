@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { SITUATIONS } from '../content/situations';
 import { Practice } from './Practice';
+import { Icon } from './icons';
 
 const GROUPS = ['Viaje a Londres', 'Situaciones'] as const;
 
@@ -11,7 +12,7 @@ export function ConversationHub({ onExit }: { onExit: () => void }) {
   return (
     <main className="screen">
       <header className="bar">
-        <button type="button" className="icon" onClick={onExit} aria-label="Volver">✕</button>
+        <button type="button" className="icon" onClick={onExit} aria-label="Volver"><Icon name="close" /></button>
         <span className="topic">Conversaciones</span>
       </header>
       <div className="title">
@@ -24,7 +25,7 @@ export function ConversationHub({ onExit }: { onExit: () => void }) {
           {SITUATIONS.filter((item) => item.group === group).map((item) => (
             <button key={item.id} type="button" className="row-link" onClick={() => setTopicId(item.id)}>
               <span lang="en">{item.title}</span>
-              <span aria-hidden="true">›</span>
+              <Icon name="chevron" size={18} />
             </button>
           ))}
         </section>

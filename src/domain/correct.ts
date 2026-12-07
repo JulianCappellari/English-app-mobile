@@ -70,8 +70,11 @@ const clean = (text: string) => text.normalize('NFC').toLowerCase().replace(/[¿
 
 function comparisonText(text: string, lang: Lang): string {
   if (lang === 'es') {
-    return text.replace(/\bno alcancé el (colectivo|autobús|bus|ómnibus)\b/gu, 'perdí el $1')
+    const normalized = text.replace(/\bno alcancé el (colectivo|autobús|bus|ómnibus)\b/gu, 'perdí el $1')
       .replace(/\b(me|te|se|nos) (voy|vas|va|vamos|van) a ([\p{L}]+r)\b/gu, '$2 a $3$1');
+    // Con varias cláusulas, mover el tiempo podría cambiar qué acción modifica.
+    return normalized.replace(/^(ayer|mañana|anoche|hoy|la semana pasada|la semana que viene) (.+)$/,
+      (whole, time: string, clause: string) => /\b(?:y|o|pero|aunque|si|cuando|porque|mientras|que)\b/.test(clause) ? whole : `${clause} ${time}`);
   }
   return text.replace(/^(yesterday|last (?:week|month|night|year)) (.+)$/, '$2 $1');
 }

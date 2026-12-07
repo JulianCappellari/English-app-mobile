@@ -2,6 +2,8 @@
 // Diálogo: "Título :: contexto :: quién te habla" y una línea por turno: "A:" la otra persona, "Y:" vos.
 // "inglés ~ otra forma válida | español"
 
+import { MORE_DIALOGUES } from './situations-more';
+
 export interface Line { you: boolean; en: string[]; es: string }
 export interface Dialogue { title: string; setting: string; other: string; lines: Line[] }
 export interface Situation {
@@ -30,7 +32,7 @@ function dialogue(raw: string): Dialogue {
 
 const s = (id: string, group: Situation['group'], title: string, goal: string, uses: string[], tips: string[],
   avoid: [string, string], phrases: [string, string][], ...dialogues: string[]): Situation =>
-  ({ id, group, title, goal, uses, tips, avoid, phrases, dialogues: dialogues.map(dialogue) });
+  ({ id, group, title, goal, uses, tips, avoid, phrases, dialogues: [...dialogues, MORE_DIALOGUES[id]].map(dialogue) });
 
 export const SITUATIONS: Situation[] = [
   s('s-arrival', 'Viaje a Londres', '1 · Arriving in London', 'Registrarte en un hotel, pedir cosas, deletrear tu apellido y ofrecer algo para tomar.',

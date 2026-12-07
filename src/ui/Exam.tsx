@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { topicById } from '../content/topics';
-import { grade, maxMarks, modelAnswer, PART_NAMES, PART_SIZE, pickQuestions, shuffled, type Part, type Question } from '../domain/exam';
+import { grade, maxMarks, modelAnswer, PART_NAMES, PART_SIZE, PASSAGES, pickPassage, pickQuestions, shuffled, type Part, type Question } from '../domain/exam';
 import { hash, seeded } from '../domain/rng';
 import { newAttemptId, recordExam } from '../services/progress';
 import type { Attempt, State } from '../services/storage';
 import { useStore } from './store';
+import { Icon } from './icons';
 
 const PARTS: Part[] = [1, 2, 3, 4];
 const MINUTES = 30;
@@ -31,6 +32,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
   const [checked, setChecked] = useState(false);
   const [finished, setFinished] = useState(false);
   const [left, setLeft] = useState(0);
+  const [standalone, setStandalone] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const done = useRef(false);
 
@@ -39,7 +41,9 @@ export function Exam({ onExit }: { onExit: () => void }) {
   function begin(part?: Part) {
     const seed = Math.floor(Math.random() * 2 ** 31);
     const rng = seeded(seed);
-    const questions = (part ? [part] : PARTS).flatMap((p) => pickQuestions(p, PART_SIZE[p], state.attempts, rng));
+    const questions = (part ? [part] : PARTS).flatMap((p) => p === 4 || (part && standalone)
+      ? pickQuestions(p, PART_SIZE[p], state.attempts, rng)
+      : pickPassage(p, state.attempts, rng));
     done.current = false;
     setRun({ timed: !part, questions, deadline: Date.now() + MINUTES * 60_000, seed });
     setLeft(MINUTES * 60);
@@ -75,7 +79,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
 
   const header = (title: string, extra?: string) => (
     <header className="bar">
-      <button type="button" className="icon" onClick={onExit} aria-label="Salir del examen">✕</button>
+      <button type="button" className="icon" onClick={onExit} aria-label="Salir del examen"><Icon name="close" /></button>
       <span className="topic">{title}</span>
       <span className="count">{extra}</span>
     </header>
@@ -96,10 +100,11 @@ export function Exam({ onExit }: { onExit: () => void }) {
           <p className="muted small">El tiempo y el puntaje son orientativos, no la escala oficial. Si salís antes de terminar, no se guarda.</p>
         </section>
         <h2>Practicar una parte</h2>
+        <button type="button" className="chip" aria-pressed={standalone} onClick={() => setStandalone(!standalone)}>Practicar con frases sueltas</button>
         {PARTS.map((part) => (
           <button key={part} type="button" className="card link" onClick={() => begin(part)}>
             <strong>Parte {part} · {PART_NAMES[part]}</strong>
-            <span className="muted">{PART_SIZE[part]} preguntas con corrección al momento</span>
+            <span className="muted">{PART_SIZE[part]} preguntas {part !== 4 && !standalone ? 'en un texto' : 'con corrección al momento'}</span>
           </button>
         ))}
       </main>
@@ -133,6 +138,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
   }
 
   const question = run.questions[index];
+  const passage = PASSAGES.find((item) => item.id === question.passageId);
   const answer = answers[index] ?? '';
   const result = checked ? grade(question, answer) : null;
   const last = index === run.questions.length - 1;
@@ -166,6 +172,26 @@ export function Exam({ onExit }: { onExit: () => void }) {
           </>
         )}
       </section>
+
+      {passage && (
+        <details key={passage.id} className="card exam-passage" open>
+          <summary lang="en">{passage.title}</summary>
+          <div lang="en" className="exam-context">
+            {[0, 4].map((start) => <p key={start}>
+              {passage.questions.slice(start, start + 4).map((entry, i) => {
+                const [before, after] = entry.prompt.split('___');
+                const active = entry.id === question.id;
+                const filled = !active && run.timed ? answers[run.questions.findIndex((item) => item.id === entry.id)] : '';
+                return <span key={entry.id}>{before}
+                  <b className={active ? 'exam-key' : undefined} aria-current={active ? 'step' : undefined}>
+                    [{start + i + 1}{filled ? ` · ${filled}` : ''}]
+                  </b>{after}{' '}
+                </span>;
+              })}
+            </p>)}
+          </div>
+        </details>
+      )}
 
       {question.options ? (
         <div className="options" role="group" aria-label="Opciones">

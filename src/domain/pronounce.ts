@@ -61,7 +61,21 @@ export function pronounce(text: string, pastRead = false): Pronunciation {
   const readings = parts.map((word, index) => {
     if (/^[.,?!;]$/.test(word)) return null;
     let sound = soundOf(word);
-    if (word.toLowerCase() === 'read') {
+    const lower = word.toLowerCase();
+    const previous = parts[index - 1]?.toLowerCase() ?? '';
+    const following = parts[index + 1]?.toLowerCase() ?? '';
+    if (lower === 'close') {
+      const auxiliary = /^(?:to|will|would|can|could|must|should|did|do|does|don't|doesn't|didn't)$/;
+      const action = /^(?:at|around|on|before|after|early|late|soon|the|a|it|them|your|my)$/;
+      const descriptive = /^(?:am|is|are|was|were|be|been|very|quite|too|so|really|a|the)$/;
+      const subject = /^(?:i|you|we|they)$/.test(previous);
+      const inversion = subject && /^(?:am|are|was|were)$/.test(parts[index - 2]?.toLowerCase() ?? '');
+      if (!inversion && (auxiliary.test(previous) || subject || (!descriptive.test(previous) && action.test(following)))) sound = 'clóuz';
+    }
+    if (lower === 'live' && /^(?:show|music|band|concert|broadcast|performance|event|stream|interview|on-air|audience)$/.test(following)) {
+      sound = 'láiv';
+    }
+    if (lower === 'read') {
       const before = parts.slice(0, index).join(' ').toLowerCase().split(/[.,?!;]/).at(-1)!.trim();
       const after = parts.slice(index + 1).join(' ').toLowerCase().split(/[.,?!;]/)[0];
       const localLead = before.split(/\b(?:and|but|when|because|while|then)\b/).at(-1)!;

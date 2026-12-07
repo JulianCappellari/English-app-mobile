@@ -49,7 +49,7 @@
   },
   "decisions": {
     "stack": "PWA React+TS+Vite sin backend",
-    "art_direction": "Cuaderno del profesor: tinta azul para el alumno, roja para corregir"
+    "art_direction": "«Cómo suena»: petróleo para actuar, amarillo sólo para la pronunciación (docs/DESIGN.md)"
   },
   "scope_exclusions": [
     "La app personal usa almacenamiento local, sin cuentas ni autorización entre usuarios. La corrección IA opcional usa el proveedor externo."
@@ -58,37 +58,37 @@
     {
       "name": "build",
       "status": "PASS",
-      "evidence": "npm run build (tsc + Vite) tras T-005"
+      "evidence": "T-010: npm.cmd run typecheck y npm.cmd run build"
     },
     {
       "name": "tests",
       "status": "PASS",
-      "evidence": "npm test: 110/110 tras T-008 (conversaciones)"
+      "evidence": "T-010: npm.cmd test, 121/121. Incluye equivalencias, asistencia posterior, repaso EN→ES, anulación histórica, importación, pronunciación y B2."
     },
     {
       "name": "content",
       "status": "PASS",
-      "evidence": "T-005: las respuestas modelo y variantes de los ejercicios nuevos pasan su propio evaluador; las fichas tienen pronunciación. Revisión humana pendiente."
+      "evidence": "T-010: enumeración de 141.711 consignas inglesas cortas, 124 textos en 74 temas y 171 preguntas B2. Las partes 1 a 3 tienen dos pasajes por parte."
     },
     {
       "name": "browser",
       "status": "PASS",
-      "evidence": "T-005, navegador integrado a 375 px: banco inicial, repaso, párrafo, práctica con marcas, importación de texto, detalle y persistencia tras recargar; sin desborde. Offline, otros anchos y carga de archivo .docx desde el selector no se probaron. Verificaciones anteriores (T-003/T-004) no repetidas."
+      "evidence": "T-010: Edge local sobre el build. Manuscrito con OCR simulado, guardado de error EN→ES y comprensión al día siguiente simulado, consulta de varias palabras, Word ficticio y ejemplo personal, B2 sin red. Sin desborde medido en 320, 375, 768 y 1440 px en B2."
     },
     {
       "name": "visual",
       "status": "PASS",
-      "evidence": "T-005: capturas a 375 px en modo oscuro de resumen, repaso, detalle y gramática. Modo claro no revisado."
+      "evidence": "T-011: capturas del rediseño a 320, 375 y 1280 px, claro y oscuro; contraste de tokens 5,74 como mínimo. Teléfono físico y lector de pantalla no probados."
     },
     {
       "name": "storage",
       "status": "PASS",
-      "evidence": "T-005: pruebas de ida y vuelta, respaldo anterior sin lab y dato alterado rechazado; persistencia tras recargar en el navegador."
+      "evidence": "T-010: intentos asistidos reemplazan su resultado sin cambiar el recuento. Agenda recalculada tras anular un error anterior, con respaldo v1 validado por los tests."
     },
     {
       "name": "security-review",
       "status": "PASS",
-      "evidence": "T-005: sin dependencias nuevas. El .docx se lee como texto con límites de tamaño; el HTML pegado se analiza sin ejecutarse; lo guardado y la salida de IA se validan. npm audit no se volvió a correr."
+      "evidence": "T-010: npm.cmd audit sin avisos. No se agregaron dependencias. La evidencia de navegador usa credenciales y documentos ficticios."
     },
     {
       "name": "accessibility",
@@ -98,7 +98,7 @@
     {
       "name": "performance",
       "status": "NOT_RUN",
-      "evidence": "Build tras T-005: 183,26 kB gzip de JS inicial (antes 142), 3,16 kB CSS. Web Vitals pendientes."
+      "evidence": "JS inicial 270,85 kB gzip, CSS 3,39 kB y SDK opcional 88,96 kB gzip. Vite mantiene la advertencia de tamaño. Web Vitals de teléfono pendientes."
     },
     {
       "name": "api",

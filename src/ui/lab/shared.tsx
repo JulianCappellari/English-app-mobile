@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { conceptById, type Concept } from '../../content/lab-concepts';
 import { manualFinding } from '../../domain/lab/analyze';
-import { addFindings, KIND_LABELS, occurrenceId, removeOccurrence, type Finding } from '../../domain/lab/model';
+import { addFindings, editItem, KIND_LABELS, occurrenceId, removeOccurrence, type Finding } from '../../domain/lab/model';
+import { bilingualPair } from '../../domain/lab/comprehension';
+import { needsMeaning } from '../../domain/lab/tasks';
 import { newAttemptId } from '../../services/progress';
 import { useStore } from '../store';
 
@@ -75,6 +77,7 @@ export function SavedFindings({ findings, stamp }: { findings: Finding[]; stamp:
               </p>
               <p className="muted small">«{finding.occurrence.fragment}»{finding.occurrence.kind === 'error' ? ` → ${finding.occurrence.correction}` : ''}</p>
               {concept && <details><summary>Explicación</summary><ConceptHelp concept={concept} repeated={item.occurrences.length >= 3} /></details>}
+              {!item.meaning.trim() && needsMeaning(finding) && <MeaningField itemId={item.id} />}
               <button type="button" className="chip" onClick={() => void update((latest) => ({ lab: removeOccurrence(latest.lab, item.id, id) }))}>
                 {finding.occurrence.kind === 'error' ? 'No era un error' : 'Quitar'}
               </button>
@@ -86,7 +89,28 @@ export function SavedFindings({ findings, stamp }: { findings: Finding[]; stamp:
   );
 }
 
-export function AddDifficulty({ sentence, english, origin }: { sentence: string; english?: string; origin: string }) {
+export function MeaningField({ itemId }: { itemId: string }) {
+  const { update } = useStore();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  return <form className="stack" onSubmit={(event) => {
+    event.preventDefault();
+    if (!value.trim() || busy) return;
+    setBusy(true);
+    setError(false);
+    void update((latest) => ({ lab: editItem(latest.lab, itemId, { meaning: value.trim() }) }), true)
+      .then((saved) => setError(!saved), () => setError(true)).finally(() => setBusy(false));
+  }}>
+    <label className="field">Significado para activar el repaso
+      <input maxLength={400} value={value} onChange={(event) => setValue(event.target.value)} />
+    </label>
+    <button type="submit" className="chip" disabled={busy || !value.trim()}>Guardar significado</button>
+    {error && <p role="alert" className="small">No se pudo guardar el significado.</p>}
+  </form>;
+}
+
+export function AddDifficulty({ sentence, english, spanish, origin }: { sentence: string; english?: string; spanish?: string; origin: string }) {
   const { update } = useStore();
   const [marks, setMarks] = useState<Marks>({});
   const [expression, setExpression] = useState('');
@@ -101,6 +125,11 @@ export function AddDifficulty({ sentence, english, origin }: { sentence: string;
         event.preventDefault();
         if (!value.trim()) return;
         const finding = manualFinding(value, meaning, sentence, origin);
+        finding.occurrence.pair = bilingualPair(english ?? '', spanish ?? '');
+        if (needsMeaning(finding)) {
+          setDone('Agregá el significado para poder repasar esta expresión.');
+          return;
+        }
         const stamp = 'manual:' + newAttemptId();
         void update((latest) => ({ lab: addFindings(latest.lab, [finding], stamp, Date.now()) }), true).then((ok) => {
           setDone(ok ? `«${value.trim()}» quedó en tu banco.` : 'No se pudo guardar.');
@@ -112,7 +141,7 @@ export function AddDifficulty({ sentence, english, origin }: { sentence: string;
           <Marker text={english} marks={marks} onChange={(next) => { setMarks(next); setExpression(''); }} label="Elegir palabras" />
         </>}
         <label className="field">En inglés<input value={value} maxLength={200} lang="en" autoCapitalize="none" onChange={(e) => setExpression(e.target.value)} /></label>
-        <label className="field">Qué significa<input value={meaning} maxLength={200} onChange={(e) => setMeaning(e.target.value)} /></label>
+        <label className="field">Qué significa en español<input value={meaning} maxLength={200} onChange={(e) => setMeaning(e.target.value)} /></label>
         <button type="submit" disabled={!value.trim()}>Guardar</button>
         {done && <p className="muted small" role="status">{done}</p>}
       </form>

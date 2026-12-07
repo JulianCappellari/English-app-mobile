@@ -1,5 +1,6 @@
 import { promptKey, sourceFor } from '../domain/bank';
-import { retryKey, reviewWord, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
+import { discountAssisted, retryKey, reviewWord, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
+import { markPracticeHelp } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
 import { countAnswer, type Attempt, type State } from './storage';
 
@@ -51,6 +52,33 @@ export function recordTranslation(state: State, result: TranslationResult): Part
       id: attempt.id, at, topicId, patternId: retry.patternId, direction, focus, cue: retry.cue,
       prompt: sourceFor(exercise, direction), answer: answer.slice(0, 600), best: best.slice(0, 1500),
     }, ...state.mistakes].slice(0, 40);
+  }
+  return next;
+}
+
+export function markTranslationAssisted(state: State, id: string, target?: Retry, now = Date.now()): Partial<State> {
+  const index = state.attempts.findIndex((entry) => entry.id === id);
+  if (index < 0) return {};
+  const attempt = state.attempts[index];
+  if (attempt.guided || (attempt.channel !== 'keyboard' && attempt.channel !== 'hand')) return {};
+  const next: Partial<State> = {
+    attempts: state.attempts.map((entry) => entry.id === id
+      ? { ...entry, guided: true, outcome: entry.outcome === 'right' ? 'close' : entry.outcome } : entry),
+    lab: markPracticeHelp(state.lab, id),
+  };
+  if (attempt.outcome !== 'right') return next;
+  const key = skillKey(attempt.topicId, attempt.direction);
+  const later = state.attempts.slice(0, index).filter((entry) => entry.topicId === attempt.topicId &&
+    ['keyboard', 'hand', 'exam'].includes(entry.channel) && entry.outcome !== 'unscored');
+  const combined = state.skills[attempt.topicId];
+  const direction = state.directionSkills[key];
+  if (combined) next.skills = { ...state.skills, [attempt.topicId]: discountAssisted(combined, later.length) };
+  if (direction) next.directionSkills = {
+    ...state.directionSkills,
+    [key]: discountAssisted(direction, later.filter((entry) => entry.direction === attempt.direction).length),
+  };
+  if (target && !later.some((entry) => entry.review && entry.direction === attempt.direction)) {
+    next.retries = updateRetries(state.retries, target, 'close', state.answered, now);
   }
   return next;
 }

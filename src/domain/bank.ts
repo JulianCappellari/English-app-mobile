@@ -1,17 +1,19 @@
 import { CURATED, TEXTS } from '../content/curated';
+import { FOCUSED_SENTENCES, FOCUSED_TEXTS } from '../content/focused-practice';
 import { TOPICS } from '../content/topics';
 import { UNIT_PATTERNS } from './generator/units';
 import { SPECIAL_PATTERNS } from './generator/special';
 import { VOCAB_PATTERNS } from './generator/vocab';
 import { CONNECTOR_PATTERNS } from './generator/connectors';
 import { BASIC_PATTERNS } from './generator/basics';
+import { SITUATION_PATTERNS } from './generator/situational';
 import type { Pattern } from './generator/helpers';
 import { enumerate, hash, pick, seeded, type Rng } from './rng';
 import type { Direction, Exercise } from './types';
 import { englishVariants, spanishVariants } from './variants';
 
 const PATTERNS: Record<string, Pattern[]> = {};
-for (const source of [UNIT_PATTERNS, SPECIAL_PATTERNS, VOCAB_PATTERNS, CONNECTOR_PATTERNS, BASIC_PATTERNS]) {
+for (const source of [UNIT_PATTERNS, SPECIAL_PATTERNS, VOCAB_PATTERNS, CONNECTOR_PATTERNS, BASIC_PATTERNS, SITUATION_PATTERNS]) {
   for (const [topic, list] of Object.entries(source)) PATTERNS[topic] = [...(PATTERNS[topic] ?? []), ...list];
 }
 
@@ -21,13 +23,13 @@ const make = (topicId: string, patternId: string, kind: Exercise['kind'], en: st
 };
 
 export const curatedFor = (topicId: string): Exercise[] =>
-  (CURATED[topicId] ?? '').trim().split('\n').filter(Boolean).map((line) => {
+  [CURATED[topicId], FOCUSED_SENTENCES[topicId]].filter(Boolean).join('\n').trim().split('\n').filter(Boolean).map((line) => {
     const [en, ...es] = line.split('|').map((x) => x.trim());
     return make(topicId, `${topicId}.curated`, 'sentence', en.split('~').map((x) => x.trim()), es);
   });
 
 export const textsFor = (topicId?: string): Exercise[] =>
-  TEXTS.filter(([t]) => !topicId || t === topicId).map(([t, en, ...es]) => make(t, `${t}.text`, 'text', [en], es));
+  [...TEXTS, ...FOCUSED_TEXTS].filter(([t]) => !topicId || t === topicId).map(([t, en, ...es]) => make(t, `${t}.text`, 'text', [en], es));
 
 /** Una réplica de una conversación se corrige y se guarda igual que cualquier frase del tema. */
 export const lineExercise = (topicId: string, line: { en: string[]; es: string }): Exercise =>

@@ -3,6 +3,7 @@ import { pronounce } from '../domain/pronounce';
 import type { Correction } from '../domain/correct';
 import { canSpeak, speak } from '../services/speech';
 import { VoicePractice } from './VoicePractice';
+import { Icon } from './icons';
 
 export function Listen({ text, hideTranscript = false }: { text: string; hideTranscript?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -13,8 +14,8 @@ export function Listen({ text, hideTranscript = false }: { text: string; hideTra
   };
   return (
     <span className="listen">
-      <button type="button" className="chip" onClick={() => play()} aria-label={hideTranscript ? 'Escuchar la consigna de dictado' : `Escuchar: ${text}`}>▶ Escuchar</button>
-      <button type="button" className="chip" onClick={() => play(true)} aria-label={hideTranscript ? 'Escuchar la consigna despacio' : `Escuchar despacio: ${text}`}>🐢 Despacio</button>
+      <button type="button" className="chip" onClick={() => play()} aria-label={hideTranscript ? 'Escuchar la consigna de dictado' : `Escuchar: ${text}`}><Icon name="play" size={18} />Escuchar</button>
+      <button type="button" className="chip" onClick={() => play(true)} aria-label={hideTranscript ? 'Escuchar la consigna despacio' : `Escuchar despacio: ${text}`}><Icon name="slow" size={18} />Despacio</button>
       {failed && <span className="muted small" role="status">No se pudo reproducir la voz. Revisá las voces de inglés del dispositivo.</span>}
     </span>
   );

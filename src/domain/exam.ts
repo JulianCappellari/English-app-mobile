@@ -1,4 +1,5 @@
 import { CHOICE, CLOZE, FORMATION, TRANSFORM } from '../content/exam';
+import { EXAM_PASSAGES } from '../content/exam-passages';
 import { expandContractions } from './correct';
 import type { Rng } from './rng';
 import { hash } from './rng';
@@ -21,6 +22,7 @@ export interface Question {
   /** Parte 4: cada mitad vale un punto. */
   halves?: [string[], string[]];
   why?: string;
+  passageId?: string;
 }
 
 export const PART_NAMES: Record<Part, string> = {
@@ -36,7 +38,7 @@ export const maxMarks = (q: Question) => (q.part === 4 ? 2 : 1);
 const rows = (raw: string) => raw.trim().split('\n').map((line) => line.split('|'));
 const id = (part: Part, text: string) => `exq${part}${hash(text)}`;
 
-export const QUESTIONS: Question[] = [
+const standaloneQuestions: Question[] = [
   ...rows(CHOICE).map(([topicId, prompt, right, a, b, c, why]): Question =>
     ({ id: id(1, prompt), part: 1, topicId, prompt, options: [right, a, b, c], answers: [right], why })),
   ...rows(CLOZE).map(([topicId, prompt, answers, why]): Question =>
@@ -51,6 +53,19 @@ export const QUESTIONS: Question[] = [
     };
   }),
 ];
+
+export const PASSAGES = EXAM_PASSAGES.map(({ id: passageId, title, part, items }) => ({
+  id: passageId, title, part,
+  questions: items.map((line): Question => {
+    const [topicId, prompt, word, first, second, third, why] = line.split('|');
+    const common = { id: id(part, passageId + ':' + prompt), part, passageId, topicId, prompt };
+    if (part === 1) return { ...common, options: [word, first, second, third], answers: [word], why };
+    if (part === 2) return { ...common, answers: word.split('/'), why: first };
+    return { ...common, word, answers: first.split('/'), why: second };
+  }),
+}));
+
+export const QUESTIONS = [...standaloneQuestions, ...PASSAGES.flatMap((passage) => passage.questions)];
 
 const plain = (text: string) => text.toLowerCase().replace(/[’‘]/g, "'").replace(/[.,?!;:"“”]/g, ' ').replace(/\s+/g, ' ').trim();
 const readings = (text: string) => expandContractions(plain(text)).map(plain);
@@ -100,7 +115,19 @@ export function pickQuestions(part: Part, count: number, history: { item?: strin
     if (!seen) return 1 + rng();
     return seen.failed ? rng() : 3 - seen.age / (history.length + 1);
   };
-  return QUESTIONS.filter((q) => q.part === part).map((q) => [rank(q), q] as const).sort((a, b) => a[0] - b[0]).slice(0, count).map(([, q]) => q);
+  return standaloneQuestions.filter((q) => q.part === part).map((q) => [rank(q), q] as const).sort((a, b) => a[0] - b[0]).slice(0, count).map(([, q]) => q);
+}
+
+/** El pasaje es una unidad. Alterna paquetes, dando prioridad a los que tuvieron errores. */
+export function pickPassage(part: Part, history: { item?: string; outcome: string }[], rng: Rng): Question[] {
+  const candidates = PASSAGES.filter((passage) => passage.part === part);
+  const last = new Map<string, string>();
+  for (const entry of history) if (entry.item && !last.has(entry.item)) last.set(entry.item, entry.outcome);
+  const ranked = candidates.map((passage) => ({ passage, score: passage.questions.reduce((sum, question) => {
+    const result = last.get(question.id);
+    return sum + (result === undefined ? 2 : result === 'right' ? 0 : 1);
+  }, rng() / 2) }));
+  return ranked.sort((a, b) => b.score - a.score)[0]?.passage.questions ?? [];
 }
 
 export function shuffled<T>(items: T[], rng: Rng): T[] {

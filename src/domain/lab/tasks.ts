@@ -1,10 +1,12 @@
 // Consignas de repaso: siempre una situación distinta de la última, nunca la frase que originó el error.
 import { conceptById } from '../../content/lab-concepts';
 import { sheetFor } from '../../content/lab-words';
+import { WORDS } from '../../content/words';
 import { curatedFor, TOPIC_IDS } from '../bank';
 import { correct, expandContractions, type Correction } from '../correct';
 import { englishVariants } from '../variants';
-import { hash, normalizeKey, type Activity, type Difficulty, type Generated } from './model';
+import { hash, normalizeKey, vocabKey, type Activity, type Difficulty, type Finding, type Generated } from './model';
+import { matchesComprehension } from './comprehension';
 
 export interface Task {
   itemId: string;
@@ -17,6 +19,7 @@ export interface Task {
   lang: 'en' | 'es';
   /** Partes que demuestran la estructura: cada grupo admite alternativas. */
   keys: string[][];
+  original?: boolean;
 }
 
 type Line = Omit<Task, 'itemId'>;
@@ -32,11 +35,36 @@ export function parsePractice(practice: string): Line[] {
   });
 }
 
-let bank: { es: string; en: string[] }[] | undefined;
+let bank: { es: string; spanish: string[]; en: string[] }[] | undefined;
 const bankSentences = () => bank ??= TOPIC_IDS.flatMap((topic) => curatedFor(topic))
-  .map((exercise) => ({ es: exercise.es[0], en: exercise.en }));
+  .map((exercise) => ({ es: exercise.es[0], spanish: exercise.es, en: exercise.en }));
+
+const glosses = new Map(WORDS.map((entry) => [vocabKey(entry.en), entry.es]));
+export const knownMeaning = (title: string) => sheetFor(title)?.es || glosses.get(vocabKey(title)) || '';
+const contains = (text: string, expression: string) => Boolean(expression) && ` ${expand(text)} `.includes(` ${expand(expression)} `);
+export const needsMeaning = (finding: Finding): boolean =>
+  finding.type === 'vocabulary' && !finding.meaning?.trim() && !knownMeaning(finding.title) &&
+  !(finding.occurrence.pair && contains(finding.occurrence.pair.en, finding.title));
+export const includesVocabulary = (text: string, phrase: string) => contains(text, phrase);
 
 export function tasksFor(item: Difficulty, generated: Generated[] = []): Line[] {
+  const original = item.occurrences.flatMap(({ pair }) => pair ? [pair] : []);
+  if (item.key.startsWith('understand:')) {
+    const tried = new Set(original.map((pair) => normalizeKey(pair.en)));
+    const custom = generated.filter((entry) => entry.key === item.key).map((entry) => ({ en: entry.en, spanish: [entry.es] }));
+    const common = bankSentences().filter((entry) => matchesComprehension(item.key, entry.en[0])).slice(0, 40);
+    const seen = new Set(tried);
+    const newExamples: Line[] = [...custom, ...common].filter((entry) => {
+      const key = normalizeKey(entry.en[0]);
+      return !seen.has(key) && !!seen.add(key);
+    })
+      .map((entry) => ({
+        activity: 'sentence', context: hash(entry.en[0]), prompt: entry.en[0], accepted: entry.spanish, lang: 'es', keys: [],
+      }));
+    return newExamples.length ? newExamples : original.map((pair) => ({
+      activity: 'sentence', context: hash(pair.en), prompt: pair.en, accepted: [pair.es], lang: 'es', keys: [], original: true,
+    }));
+  }
   const concept = conceptById(item.conceptId);
   const sheet = sheetFor(item.title);
   const own = [concept?.practice, sheet?.practice].flatMap((practice) => practice ? parsePractice(practice) : []);
@@ -48,11 +76,19 @@ export function tasksFor(item: Difficulty, generated: Generated[] = []): Line[] 
   const fromBank: Line[] = pattern ? bankSentences().filter((entry) => pattern.test(entry.en[0])).slice(0, 40).map((entry) => ({
     activity: 'sentence', context: hash(entry.es), prompt: entry.es, accepted: entry.en, lang: 'en', keys: concept ? [] : [[expand(item.title)]],
   })) : [];
-  const word: Line[] = item.type === 'grammar' || !item.meaning ? [] : [
-    { activity: 'recall', context: 'recall', prompt: item.meaning, accepted: [item.title], lang: 'en', keys: [[expand(item.title)]] },
-    { activity: 'recognize', context: 'recognize', prompt: item.title, accepted: item.meaning.split(/\s*[,/;]\s*/).filter(Boolean), lang: 'es', keys: [] },
+  const context: Line[] = item.type !== 'vocabulary' ? [] : original
+    .filter((pair) => contains(pair.en, item.title)).map((pair) => ({
+      activity: 'sentence', context: hash(pair.es), prompt: pair.es, accepted: [pair.en], lang: 'en', keys: [[expand(item.title)]], original: true,
+    }));
+  const gloss = item.meaning.trim() || knownMeaning(item.title);
+  const word: Line[] = item.type === 'grammar' || !gloss ? [] : [
+    { activity: 'recall', context: 'recall', prompt: gloss, accepted: [item.title], lang: 'en', keys: [[expand(item.title)]] },
+    { activity: 'recognize', context: 'recognize', prompt: item.title, accepted: gloss.split(/\s*[,/;]\s*/).filter(Boolean), lang: 'es', keys: [] },
   ];
-  return [...own, ...extra, ...fromBank, ...word];
+  const used = new Set(original.map((pair) => normalizeKey(pair.es)));
+  const fresh = [...own, ...extra, ...fromBank].filter((line) => !used.has(normalizeKey(line.prompt)));
+  const unique = new Map([...fresh, ...word].map((line) => [line.lang + ':' + normalizeKey(line.prompt), line]));
+  return unique.size ? [...unique.values()] : context;
 }
 
 /** La menos practicada: primero las frases propias nuevas, después las del banco. */

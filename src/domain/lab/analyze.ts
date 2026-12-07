@@ -48,6 +48,7 @@ export interface Source {
   /** "ex:<id>" para una práctica, o el nombre del documento. */
   origin: string;
   sentence: string;
+  pair?: { en: string; es: string };
 }
 
 const conceptFinding = (conceptId: string, kind: OccurrenceKind, fragment: string, correction: string, source: Source, confidence: 'high' | 'medium'): Finding => {
@@ -162,7 +163,7 @@ export function consultedFindings(fragments: string[], source: Source & { meanin
       key: vocabKey(title), category: 'vocabulary' as Category, type: 'vocabulary' as const, title,
       meaning: source.meaning, nature: 'confirmed' as const,
     };
-    const occurrence = { fragment: fragment.trim(), correction: title, origin: source.origin, sentence: source.sentence, confidence: 'high' as const };
+    const occurrence = { fragment: fragment.trim(), correction: title, origin: source.origin, sentence: source.sentence, pair: source.pair, confidence: 'high' as const };
     const list: Finding[] = [{ ...base, occurrence: { ...occurrence, kind: 'consulted' } }];
     if (wrong.length) list.push({ ...base, occurrence: { ...occurrence, kind: 'error' } });
     return list;

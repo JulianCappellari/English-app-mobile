@@ -107,18 +107,22 @@ const goingTo: Pattern = (rng) => {
   const s = subject(rng), a = activity(rng), [t, et] = pick(rng, FUTURE);
   const plan = (w: Who, neg = false) => join(neg && 'no', v('ir', 'pres', w), 'a', esInf(a, w), et);
   const kind = pick(rng, ['+', '-', '?']);
-  if (kind === '?') return { en: [question(be(s), s.en, 'going to', enBase(a), t)], es: forAll(s, asked((w) => plan(w))), hint: 'Es un plan o una intención.' };
+  if (kind === '?') return { en: [question(be(s), s.en, 'going to', enBase(a), t)], es: forAll(s, asked((w) => plan(w))), hint: 'Objetivo: be going to para un plan o una intención.' };
   const neg = kind === '-';
-  return { en: [sentence(s.en, be(s), neg && 'not', 'going to', enBase(a), t)], es: forAll(s, (w) => [sentence(w.subject, plan(w, neg)), sentence(et, w.subject, neg && 'no', v('ir', 'pres', w), 'a', esInf(a, w))]), hint: 'Es un plan o una intención.' };
+  return {
+    en: [sentence(s.en, be(s), neg && 'not', 'going to', enBase(a), t), ...(!neg && a.durative ? [sentence(s.en, be(s), enIng(a), t)] : [])],
+    es: forAll(s, (w) => [sentence(w.subject, plan(w, neg)), sentence(et, w.subject, neg && 'no', v('ir', 'pres', w), 'a', esInf(a, w))]),
+    hint: 'Objetivo: be going to para un plan o una intención.',
+  };
 };
 
 const arrangement: Pattern = (rng) => {
   const s = subject(rng), a = activity(rng, (x) => x.durative), [t, et] = pick(rng, FUTURE);
   return {
-    en: [sentence(s.en, be(s), enIng(a), t)],
+    en: [sentence(s.en, be(s), enIng(a), t), sentence(s.en, be(s), 'going to', enBase(a), t)],
     es: forAll(s, (w) => [sentence(w.subject, v('ir', 'pres', w), 'a', esInf(a, w), et), sentence(w.subject, esVP(a, 'pres', w), et)]),
     tip: 'Present Continuous con valor de futuro: algo ya organizado.',
-    hint: 'Ya está organizado, como en la agenda.',
+    hint: 'Objetivo: Present Continuous para un plan ya organizado.',
   };
 };
 

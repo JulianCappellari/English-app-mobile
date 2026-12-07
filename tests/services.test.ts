@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { curatedFor } from '../src/domain/bank';
 import { review, transcribe } from '../src/services/ai';
-import { dictationKey, recordDictation, recordTranslation, recordWord } from '../src/services/progress';
+import { dictationKey, markTranslationAssisted, recordDictation, recordTranslation, recordWord } from '../src/services/progress';
+import { updateSkill } from '../src/domain/scheduler';
 import { countAnswer, currentStreak, initialState, parseBackup, sanitize, type Attempt } from '../src/services/storage';
 
 const reply = { transcription: 'Vivo acá', verdict: 'right', corrected: 'Vivo acá.', explanation: [], advice: 'Seguí así.' };
@@ -54,6 +55,22 @@ describe('corrección con IA (API simulada)', () => {
 });
 
 describe('almacenamiento', () => {
+  it('corrige el acierto asistido sin borrar ni volver a sumar los intentos siguientes', () => {
+    const exercise = curatedFor('u2')[0];
+    const base = initialState();
+    const a: Attempt = { id: 'a', at: 100, topicId: 'u2', direction: 'en-es', channel: 'hand', outcome: 'right', guided: false, review: false };
+    const finish = (state: typeof base, attempt: Attempt) => ({
+      ...state, ...recordTranslation(state, { attempt, exercise, answer: exercise.es[0], best: exercise.es[0] }),
+    });
+    const s = finish(finish(base, a), { ...a, id: 'b', at: 200 });
+    const amended = { ...s, ...markTranslationAssisted(s, 'a') };
+    expect(amended.answered).toBe(2);
+    expect(amended.attempts.map(({ id, outcome, guided }) => [id, outcome, guided])).toEqual([['b', 'right', false], ['a', 'close', true]]);
+    const expected = updateSkill(updateSkill(undefined, 'close', 100), 'right', 200);
+    expect(amended.skills.u2.hits).toBeCloseTo(expected.hits);
+    expect(amended.directionSkills['u2:en-es'].misses).toBeCloseTo(expected.misses);
+    expect(markTranslationAssisted(amended, 'a')).toEqual({});
+  });
   it('descarta datos dañados', () => {
     expect(sanitize('basura')).toEqual(initialState());
     expect(sanitize({ version: 1, seen: 'x', goal: 25, direction: 'otra' })).toMatchObject({ seen: [], goal: 25, direction: 'en-es' });

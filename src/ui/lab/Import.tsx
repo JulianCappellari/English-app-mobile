@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { analyzeImport, splitSolved, type Candidate } from '../../domain/lab/importer';
 import { addFindings, KIND_LABELS, normalizeKey, vocabKey } from '../../domain/lab/model';
+import { needsMeaning } from '../../domain/lab/tasks';
 import { explainError, readScreenshot } from '../../services/ai';
 import { readDocx, textFromHtml } from '../../services/docx';
 import { newAttemptId } from '../../services/progress';
 import { loadAi } from '../../services/storage';
 import { useStore } from '../store';
+import { Icon } from '../icons';
 
 const FIELDS = [
   ['mine', 'Tu traducción al inglés', 'Lo que escribiste. Poné **así** lo que buscaste.'],
@@ -87,6 +89,7 @@ export function Import({ onExit }: { onExit: () => void }) {
   }
 
   const chosen = candidates?.filter((candidate) => candidate.selected) ?? [];
+  const incomplete = chosen.some(({ finding }) => needsMeaning(finding) || !finding.title.trim());
   const edit = (id: string, change: Partial<Candidate>, title?: string) => setCandidates((list) => list!.map((candidate) => {
     if (candidate.id !== id) return candidate;
     const next = { ...candidate, ...change };
@@ -99,7 +102,7 @@ export function Import({ onExit }: { onExit: () => void }) {
   return (
     <main className="screen">
       <header className="bar">
-        <button type="button" className="icon" aria-label={candidates ? 'Volver al texto' : 'Salir'} onClick={() => candidates ? setCandidates(null) : onExit()}>{candidates ? '←' : '✕'}</button>
+        <button type="button" className="icon" aria-label={candidates ? 'Volver al texto' : 'Salir'} onClick={() => candidates ? setCandidates(null) : onExit()}>{candidates ? '←' : <Icon name="close" />}</button>
         <span className="topic">Importar una traducción</span>
       </header>
 
@@ -145,7 +148,7 @@ export function Import({ onExit }: { onExit: () => void }) {
                 </label>
                 {finding.conceptId ? <b>{finding.title}</b> :
                   <label className="field">Forma correcta<input value={finding.title} maxLength={200} onChange={(e) => edit(candidate.id, {}, e.target.value)} /></label>}
-                {finding.type === 'vocabulary' && <label className="field">Significado (para poder practicarlo)
+                {finding.type === 'vocabulary' && <label className="field">{needsMeaning(finding) ? 'Significado necesario para repasar' : 'Significado'}
                   <input value={finding.meaning ?? ''} maxLength={400} onChange={(e) => edit(candidate.id, { finding: { ...finding, meaning: e.target.value } })} /></label>}
                 <p className="small">Escribiste: «{finding.occurrence.fragment}»</p>
                 {finding.occurrence.kind === 'error' && <p className="small">Corrección: {finding.occurrence.correction}</p>}
@@ -154,7 +157,8 @@ export function Import({ onExit }: { onExit: () => void }) {
             );
           })}
         </ul>
-        <button type="button" className="primary sticky" disabled={!chosen.length} onClick={() => {
+        {incomplete && <p className="muted small">Completá los significados pendientes o desmarcá esas expresiones para importar el resto.</p>}
+        <button type="button" className="primary sticky" disabled={!chosen.length || incomplete} onClick={() => {
           const findings = chosen.filter((candidate) => candidate.finding.title.trim()).map((candidate) => ({
             // Lo que confirmás acá deja de estar pendiente.
             ...candidate.finding, nature: 'confirmed' as const,

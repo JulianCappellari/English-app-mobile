@@ -38,6 +38,7 @@ export interface Occurrence {
   confidence: Confidence;
   /** Agenda previa, para deshacer si no era un error. */
   prior?: Srs;
+  pair?: { en: string; es: string };
 }
 
 export interface ReviewEvent {
@@ -180,8 +181,8 @@ export const removeOccurrence = (lab: Lab, itemId: string, occurrenceId: string)
     if (!gone) return item;
     const occurrences = item.occurrences.filter((occurrence) => occurrence !== gone);
     if (!occurrences.length && !item.reviews.length) return null;
-    const untouched = !item.reviews.some((review) => review.at > gone.at);
-    return { ...item, occurrences, srs: gone.prior && untouched ? gone.prior : item.srs };
+    const revised = { ...item, occurrences };
+    return gone.prior ? replayAgenda(item, revised, gone.id) : revised;
   });
 
 export interface ReviewInput {
@@ -237,15 +238,64 @@ export function recordReview(lab: Lab, itemId: string, input: ReviewInput, now: 
   });
 }
 
+/** Conserva la base anterior al cambio y vuelve a aplicar los hechos posteriores vigentes. */
+function replayAgenda(original: Difficulty, revised: Difficulty, anchor: string): Difficulty {
+  const events = [
+    ...[...original.occurrences].reverse().flatMap((entry) => entry.prior && entry.kind === 'error' && entry.confidence !== 'low'
+      ? [{ id: entry.id, at: entry.at, before: entry.prior, type: 'error' as const }] : []),
+    ...[...original.reviews].reverse().map((entry) => ({ id: entry.id, at: entry.at, before: entry.before, type: 'review' as const })),
+  ].sort((a, b) => a.at - b.at || (a.type === b.type ? 0 : a.type === 'error' ? -1 : 1));
+  const index = events.findIndex((event) => event.id === anchor);
+  if (index < 0) return revised;
+  let srs = events[index].before;
+  const earlier = new Set(events.slice(0, index).map((event) => event.id));
+  const reviews = new Map(revised.reviews.map((review) => [review.id, review]));
+  const historical = revised.reviews.filter((review) => earlier.has(review.id));
+  const occurrences = new Map(revised.occurrences.map((entry) => [entry.id, entry]));
+  for (const event of events.slice(index)) {
+    if (event.type === 'error') {
+      const entry = occurrences.get(event.id);
+      if (!entry) continue;
+      occurrences.set(entry.id, { ...entry, prior: srs });
+      srs = relapse(srs.state === 'detected' ? { ...srs, state: 'new' } : srs, event.at);
+      continue;
+    }
+    const review = reviews.get(event.id);
+    if (!review) continue;
+    const autonomous = !review.voided && independent({
+      ...revised, reviews: historical, occurrences: revised.occurrences.filter((entry) => entry.at <= review.at),
+    }, review, review.at);
+    const evaluated = { ...review, before: srs, autonomous };
+    reviews.set(review.id, evaluated);
+    historical.push(evaluated);
+    if (!review.voided) srs = schedule(srs, review.outcome, autonomous, review.context, review.at);
+  }
+  return {
+    ...revised, srs,
+    reviews: revised.reviews.map((review) => reviews.get(review.id)!),
+    occurrences: revised.occurrences.map((entry) => occurrences.get(entry.id)!),
+  };
+}
+
 /** Anula una corrección equivocada: no cuenta y vuelve la agenda anterior. */
 export const voidReview = (lab: Lab, itemId: string, reviewId: string): Lab =>
   change(lab, itemId, (item) => {
-    const index = item.reviews.findIndex((review) => review.id === reviewId);
-    if (index < 0 || item.reviews[index].voided) return item;
-    const reviews = item.reviews.map((review, i) => i === index ? { ...review, voided: true } : review);
-    const newer = item.reviews.slice(0, index).some((review) => !review.voided);
-    return { ...item, reviews, srs: newer ? item.srs : item.reviews[index].before };
+    const review = item.reviews.find((entry) => entry.id === reviewId);
+    if (!review || review.voided) return item;
+    const reviews = item.reviews.map((entry) => entry.id === reviewId ? { ...entry, voided: true } : entry);
+    return replayAgenda(item, { ...item, reviews }, reviewId);
   });
+
+export function markPracticeHelp(lab: Lab, stamp: string): Lab {
+  return { ...lab, items: lab.items.map((item) => {
+    const id = `${stamp}:${item.id}`;
+    const review = item.reviews.find((entry) => entry.id === id && !entry.help && !entry.voided);
+    if (!review) return item;
+    return replayAgenda(item, {
+      ...item, reviews: item.reviews.map((entry) => entry.id === id ? { ...entry, help: true } : entry),
+    }, id);
+  }) };
+}
 
 // ---------- Prioridad y resumen ----------
 export const countKind = (item: Difficulty, kind: OccurrenceKind) => item.occurrences.filter((occurrence) => occurrence.kind === kind).length;
@@ -319,17 +369,19 @@ export function recommendation(lab: Lab, now: number): string {
 }
 
 // ---------- Armado de sesiones ----------
-export type SessionMode = 'quick' | 'full' | 'smart' | 'vocabulary' | 'grammar' | 'recurrent' | 'forgetting' | 'paragraph';
+export type SessionMode = 'quick' | 'full' | 'smart' | 'vocabulary' | 'grammar' | 'understanding' | 'recurrent' | 'forgetting' | 'paragraph';
 export const SESSION_LABELS: Record<SessionMode, string> = {
   smart: 'Mezcla inteligente', quick: 'Rápido (5 min)', full: 'Completo', vocabulary: 'Solo vocabulario',
-  grammar: 'Solo gramática', recurrent: 'Errores recurrentes', forgetting: 'Por olvidar', paragraph: 'Párrafo corto',
+  grammar: 'Gramática en inglés', understanding: 'Comprensión EN → ES', recurrent: 'Errores recurrentes', forgetting: 'Por olvidar', paragraph: 'Párrafo corto',
 };
-const SIZE: Record<SessionMode, number> = { quick: 6, full: 15, smart: 10, vocabulary: 10, grammar: 8, recurrent: 8, forgetting: 8, paragraph: 3 };
+const SIZE: Record<SessionMode, number> = { quick: 6, full: 15, smart: 10, vocabulary: 10, grammar: 8, understanding: 8, recurrent: 8, forgetting: 8, paragraph: 3 };
 
 export function sessionItems(lab: Lab, mode: SessionMode, now: number): Difficulty[] {
   let pool = lab.items.filter((item) => !item.paused && item.nature !== 'pending');
   if (mode === 'vocabulary') pool = pool.filter((item) => item.type === 'vocabulary');
-  if (mode === 'grammar' || mode === 'paragraph') pool = pool.filter((item) => item.type === 'grammar' || (mode === 'paragraph' && item.type === 'vocabulary'));
+  if (mode === 'understanding') pool = pool.filter((item) => item.key.startsWith('understand:'));
+  if (mode === 'grammar' || mode === 'paragraph') pool = pool.filter((item) => !item.key.startsWith('understand:') &&
+    (item.type === 'grammar' || (mode === 'paragraph' && item.type === 'vocabulary')));
   if (mode === 'recurrent') pool = pool.filter(isRecurrent);
   if (mode === 'forgetting') {
     pool = pool.filter((item) => item.srs.lastAt).sort((a, b) => retention(a, now) - retention(b, now));

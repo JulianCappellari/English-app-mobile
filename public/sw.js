@@ -1,5 +1,5 @@
 // Funciona sin conexión: red primero para la página, caché primero para los archivos con hash.
-const CACHE = 'cuaderno-v2';
+const CACHE = 'cuaderno-v3';
 
 async function cachePage(cache, request, response) {
   const html = await response.clone().text();

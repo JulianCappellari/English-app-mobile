@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TOPIC_IDS, curatedFor } from '../src/domain/bank';
 import { correct, expandContractions } from '../src/domain/correct';
-import { grade, modelAnswer, PART_SIZE, pickQuestions, QUESTIONS, type Part } from '../src/domain/exam';
+import { grade, modelAnswer, PART_SIZE, PASSAGES, pickPassage, pickQuestions, QUESTIONS, type Part } from '../src/domain/exam';
 import { seeded } from '../src/domain/rng';
 import { retention } from '../src/domain/scheduler';
 import { recordExam } from '../src/services/progress';
@@ -10,6 +10,25 @@ import { initialState, parseBackup, type Attempt } from '../src/services/storage
 const find = (start: string) => QUESTIONS.find((q) => q.prompt.startsWith(start))!;
 
 describe('examen B2', () => {
+  it('propone pasajes completos alternativos con ocho huecos por parte', () => {
+    for (const part of [1, 2, 3] as const) {
+      const options = PASSAGES.filter((passage) => passage.part === part);
+      expect(options).toHaveLength(2);
+      for (const passage of options) {
+        expect(passage.questions).toHaveLength(8);
+        expect(passage.questions.every((question) => question.prompt.match(/___/g)?.length === 1)).toBe(true);
+      }
+      const answered = options[0].questions.map((question) => ({ item: question.id, outcome: 'right' }));
+      expect(pickPassage(part, answered, seeded(1))).toEqual(options[1].questions);
+    }
+  });
+
+  it('exige una derivación de BUILD y admite un adverbio válido', () => {
+    const formation = find('The ___ of the cathedral took');
+    expect(grade(formation, 'construction').marks).toBe(0);
+    expect(grade(formation, 'building').marks).toBe(1);
+    expect(grade(find('I have ___ finished it'), 'already').marks).toBe(1);
+  });
   it('cada pregunta está bien formada y su respuesta modelo suma el máximo', () => {
     expect(new Set(QUESTIONS.map((q) => q.id)).size).toBe(QUESTIONS.length);
     for (const q of QUESTIONS) {

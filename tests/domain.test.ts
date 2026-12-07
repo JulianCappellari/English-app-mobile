@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INTROS } from '../src/content/intros';
+import { FOCUSED_SENTENCES } from '../src/content/focused-practice';
 import { TOPICS } from '../src/content/topics';
 import { SITUATIONS } from '../src/content/situations';
 import { meanings, wordAnswers, WORDS, WORD_USAGE } from '../src/content/words';
@@ -20,6 +21,26 @@ const everything = (): Exercise[] =>
 const ALL = everything();
 
 describe('banco de ejercicios', () => {
+  it('amplía los temas cortos con frases diferentes y otro texto', () => {
+    for (const [topic, rows] of Object.entries(FOCUSED_SENTENCES)) {
+      const added = rows.trim().split('\n').map((row) => row.split('|')[0].trim());
+      expect(new Set(added).size, topic).toBeGreaterThanOrEqual(12);
+      expect(curatedFor(topic).length, topic).toBeGreaterThanOrEqual(added.length);
+      expect(textsFor(topic).length, topic).toBeGreaterThan(1);
+    }
+  });
+
+  it('acepta dos futuros válidos y muestra la estructura objetivo', () => {
+    const phrase = 'Voy a jugar al tenis mañana.';
+    const answers = ["I am playing tennis tomorrow.", "I am going to play tennis tomorrow."];
+    for (const index of [0, 1]) {
+      const exercise = [...enumerate((rng) => fromPattern('u3', index, rng))].find((entry) => entry.es[0] === phrase)!;
+      expect(exercise.hint).toContain(index === 0 ? 'be going to' : 'Present Continuous');
+      for (const answer of answers) expect(correct(answer, exercise.en, 'en').verdict).toBe('perfect');
+    }
+    expect(correct('No voy a ir mañana.', ['Mañana no voy a ir.'], 'es').verdict).toBe('perfect');
+    expect(correct('Voy a ir mañana.', ['Mañana no voy a ir.'], 'es').verdict).toBe('wrong');
+  });
   it('cubre cada tema del temario', () => {
     expect(TOPICS).toHaveLength(74);
     for (const t of TOPIC_IDS) expect(curatedFor(t).length + patternCount(t), t).toBeGreaterThan(0);
@@ -75,7 +96,7 @@ describe('banco de ejercicios', () => {
       expect(correct(e.en[0], e.en, 'en').verdict, e.en[0]).toBe('perfect');
       for (const es of e.es) expect(correct(es, e.es, 'es').verdict, es).toBe('perfect');
     }
-  });
+  }, 30_000);
 });
 
 describe('introducciones y conectores', () => {
@@ -99,7 +120,7 @@ describe('conversaciones', () => {
   it('cada situación tiene dos diálogos completos, corregibles y con pronunciación', () => {
     expect(SITUATIONS).toHaveLength(18);
     for (const { id, dialogues } of SITUATIONS) {
-      expect(dialogues, id).toHaveLength(2);
+      expect(dialogues, id).toHaveLength(3);
       for (const { title, setting, other, lines } of dialogues) {
         expect(setting && other, title).toBeTruthy();
         expect(lines.filter((line) => line.you).length, title).toBeGreaterThanOrEqual(4);
@@ -216,6 +237,14 @@ describe('palabras sueltas', () => {
 });
 
 describe('pronunciación', () => {
+  it('distingue el sonido de palabras iguales con usos distintos', () => {
+    const sound = (word: string, sentence: string) => pronounce(sentence).slow.find((entry) => entry.word.toLowerCase() === word)?.sound;
+    expect(sound('close', 'We close at half past six.')).toBe('clóuz');
+    expect(sound('close', 'It is close to the station.')).toBe('clóus');
+    expect(sound('close', 'Are you close to the station?')).toBe('clóus');
+    expect(sound('live', 'I live near the bank.')).toBe('liv');
+    expect(sound('live', 'I saw a live show.')).toBe('láiv');
+  });
   it('todas las palabras del banco están en el diccionario', () => {
     const texts = [...ALL.flatMap((e) => e.en), ...WORDS.map((w) => w.en), ...Object.values(WORD_USAGE).map((item) => item.example)];
     const words = new Set(texts.flatMap((s) => s.match(/[\p{L}\p{N}'-]*[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? []));

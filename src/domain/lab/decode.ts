@@ -13,7 +13,8 @@ const isSrs = (x: unknown): x is Srs => object(x) && one(x.state, STATES) && cou
   Array.isArray(x.wins) && x.wins.length <= 6 && x.wins.every((win) => object(win) && count(win.at) && text(win.context, 80));
 const isOccurrence = (x: unknown): x is Occurrence => object(x) && text(x.id, 80) && count(x.at) &&
   one(x.kind, ['error', 'consulted', 'manual', 'suggestion', 'naturalness']) && text(x.fragment, 1500) && text(x.correction, 2200) &&
-  text(x.origin, 200) && text(x.sentence, 1500) && one(x.confidence, ['high', 'medium', 'low']) && (x.prior === undefined || isSrs(x.prior));
+  text(x.origin, 200) && text(x.sentence, 1500) && one(x.confidence, ['high', 'medium', 'low']) && (x.prior === undefined || isSrs(x.prior)) &&
+  (x.pair === undefined || (object(x.pair) && text(x.pair.en, 600) && !!x.pair.en.trim() && text(x.pair.es, 600) && !!x.pair.es.trim()));
 const isReview = (x: unknown): x is ReviewEvent => object(x) && text(x.id, 80) && count(x.at) && one(x.activity, ['sentence', 'recall', 'recognize', 'paragraph']) &&
   text(x.context, 80) && text(x.answer, 600) && one(x.outcome, ['right', 'close', 'wrong']) && flag(x.autonomous) && flag(x.help) && count(x.ms) &&
   isSrs(x.before) && (x.voided === undefined || flag(x.voided));
