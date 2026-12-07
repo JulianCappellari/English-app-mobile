@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { TOPICS, topicById } from '../content/topics';
+import { WORDS } from '../content/words';
 import { retention, retryDue, type Skill } from '../domain/scheduler';
-import { reviewForMistake, skillKey } from '../services/progress';
+import { reviewForMistake, skillKey, wordStats } from '../services/progress';
 import { currentStreak, dayKey, GOALS, initialState, loadAi, MODELS, parseBackup, saveAi, type State } from '../services/storage';
 import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
@@ -140,6 +141,9 @@ export function Progress({ start }: { start: (s: Session) => void }) {
   const reviewed = state.attempts.filter((attempt) => attempt.review && (attempt.channel === 'keyboard' || attempt.channel === 'hand') && !attempt.guided && attempt.outcome !== 'unscored');
   const recalled = reviewed.filter((attempt) => attempt.outcome === 'right').length;
   const dictations = state.attempts.filter((attempt) => attempt.channel === 'dictation');
+  const words = ([['es-en', 'Escribiendo en inglés'], ['en-es', 'Escribiendo en español']] as const)
+    .map(([id, label]) => ({ label, ...wordStats(state, WORDS, id, Date.now()) }))
+    .filter((entry) => entry.seen);
   return (
     <main className="screen">
       <header className="title">
@@ -147,6 +151,12 @@ export function Progress({ start }: { start: (s: Session) => void }) {
         <p className="muted">{state.answered} respuestas en total</p>
       </header>
 
+      {!!words.length && <section className="card">
+        <h2>Palabras</h2>
+        {words.map((entry) => <p key={entry.label}>
+          {entry.label}: {entry.seen} de {WORDS.length} vistas · {entry.weak} por reforzar · {entry.learned} afianzadas
+        </p>)}
+      </section>}
       {!!reviewed.length && (
         <section className="card">
           <h2>Repasos sin pistas</h2>
@@ -158,7 +168,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
         <p>{dictations.filter((attempt) => attempt.outcome === 'right').length} de {dictations.length} frases recientes transcritas correctamente.</p>
       </section>}
       <h2>Últimos errores</h2>
-      {!state.mistakes.length && <p className="card muted">Todavía no hay errores anotados. Aparecen acá cuando practiques.</p>}
+      {!state.mistakes.length && <p className="card muted">Todavía no hay errores de frases. Las palabras que erres aparecen en «Dificultades».</p>}
       {state.mistakes.slice(0, 8).map((m, index) => (
         <article key={m.id ?? `${m.at}-${index}`} className="card mistake">
           <p className="muted small">{topicById(m.topicId).title}{m.focus ? ` · ${FOCUS_LABELS[m.focus]}` : ''}</p>
@@ -170,6 +180,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
       ))}
 
       <h2>Dominio por tema</h2>
+      <p className="muted small">Se mide con frases y examen. Las palabras sueltas y el dictado se cuentan aparte.</p>
       <label className="field">
         Sentido de práctica
         <select value={direction} onChange={(event) => setDirection(event.target.value as typeof direction)}>
@@ -272,7 +283,11 @@ export function Settings() {
         <h2>Práctica</h2>
         <label className="field">
           Sentido de la traducción
-          <select value={state.direction} onChange={(e) => update(() => ({ direction: e.target.value as State['direction'] }))}>
+          <select value={state.direction} onChange={(e) => {
+            // El valor se lee ahora: el guardado corre después, cuando el selector ya volvió al anterior.
+            const direction = e.target.value as State['direction'];
+            void update(() => ({ direction }));
+          }}>
             <option value="en-es">Inglés → español</option>
             <option value="es-en">Español → inglés (más exigente)</option>
             <option value="mixed">Mezclado</option>
@@ -280,7 +295,10 @@ export function Settings() {
         </label>
         <label className="field">
           Objetivo diario
-          <select value={state.goal} onChange={(e) => update(() => ({ goal: Number(e.target.value) }))}>
+          <select value={state.goal} onChange={(e) => {
+            const goal = Number(e.target.value);
+            void update(() => ({ goal }));
+          }}>
             {GOALS.map((n) => <option key={n} value={n}>{n} respuestas</option>)}
           </select>
         </label>

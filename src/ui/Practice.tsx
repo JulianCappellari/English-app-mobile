@@ -8,7 +8,7 @@ import { consultedFindings } from '../domain/lab/analyze';
 import { bilingualPair, matchesComprehension } from '../domain/lab/comprehension';
 import { addFindings, isDue, ranked, type Finding, type SessionMode } from '../domain/lab/model';
 import { pick, seeded } from '../domain/rng';
-import { chooseTopic, dueRetry, retryDue, retryKey, type Outcome, type Retry } from '../domain/scheduler';
+import { chooseTopic, dueRetry, nextReview, type Outcome, type Retry } from '../domain/scheduler';
 import type { Direction, Exercise } from '../domain/types';
 import { explainError, review, transcribe, type AiReview } from '../services/ai';
 import { practiceFindings, recordPractice, type PracticeEvent } from '../services/lab';
@@ -65,8 +65,7 @@ function draw(state: State, session: TranslationSession, previous?: Turn): Turn 
   }
 
   const retry = session.mode === 'review'
-    ? (!previous && session.target) || state.retries.find((item) =>
-        (!previous?.target || retryKey(item) !== retryKey(previous.target)) && (!previous || retryDue(item, state.answered, now)))
+    ? (!previous && session.target) || nextReview(state.retries, state.answered, now, previous?.target, !previous)
     : dueRetry(state.retries, state.answered, topics, now, configured);
   if (retry) {
     direction = retry.direction ?? direction;

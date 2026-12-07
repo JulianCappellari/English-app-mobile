@@ -3,6 +3,7 @@ import { INTROS } from '../src/content/intros';
 import { FOCUSED_SENTENCES } from '../src/content/focused-practice';
 import { TOPICS } from '../src/content/topics';
 import { SITUATIONS } from '../src/content/situations';
+import { ALTERNATIVES } from '../src/content/situations-alts';
 import { meanings, wordAnswers, WORDS, WORD_USAGE } from '../src/content/words';
 import { TOPIC_IDS, curatedFor, textsFor, patternCount, fromPattern, nextExercise, findFreshExercise, promptKey, promptSeen, lineExercise } from '../src/domain/bank';
 import { correct } from '../src/domain/correct';
@@ -117,10 +118,11 @@ describe('introducciones y conectores', () => {
 });
 
 describe('conversaciones', () => {
-  it('cada situación tiene dos diálogos completos, corregibles y con pronunciación', () => {
+  it('cada situación tiene seis diálogos completos, corregibles y con pronunciación', () => {
     expect(SITUATIONS).toHaveLength(18);
     for (const { id, dialogues } of SITUATIONS) {
-      expect(dialogues, id).toHaveLength(3);
+      expect(dialogues, id).toHaveLength(6);
+      expect(new Set(dialogues.map((d) => d.title)).size, id).toBe(6);
       for (const { title, setting, other, lines } of dialogues) {
         expect(setting && other, title).toBeTruthy();
         expect(lines.filter((line) => line.you).length, title).toBeGreaterThanOrEqual(4);
@@ -132,6 +134,25 @@ describe('conversaciones', () => {
         }
       }
     }
+  });
+});
+
+describe('respuestas alternativas', () => {
+  const replies = SITUATIONS.flatMap((situation) => situation.dialogues.flatMap((d) => d.lines.filter((line) => line.you).map((line) => ({ id: situation.id, line }))));
+
+  it('cada una corresponde a una réplica que existe', () => {
+    const models = new Set(replies.map(({ line }) => line.en[0]));
+    expect(Object.keys(ALTERNATIVES).filter((model) => !models.has(model))).toEqual([]);
+  });
+
+  it('acepta decir lo mismo de otra forma, no solo el modelo', () => {
+    const accepts = (model: string, answer: string) => {
+      const { id, line } = replies.find((reply) => reply.line.en[0] === model)!;
+      return correct(answer, lineExercise(id, line).en, 'en').verdict;
+    };
+    expect(accepts("No, we haven't. Have you got a table for two?", 'No. Do you have a table for two?')).toBe('perfect');
+    expect(accepts('Neither did I. It was very strange.', 'Me neither. It was very strange.')).toBe('perfect');
+    expect(accepts("No, I wouldn't. I would get bored.", 'No. I would get bored.')).toBe('perfect');
   });
 });
 

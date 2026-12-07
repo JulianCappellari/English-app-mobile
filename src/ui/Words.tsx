@@ -6,7 +6,7 @@ import { addFindings, vocabKey, type Finding } from '../domain/lab/model';
 import { seeded } from '../domain/rng';
 import { nextWord } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
-import { newAttemptId, recordWord } from '../services/progress';
+import { newAttemptId, recordWord, wordStats } from '../services/progress';
 import type { State } from '../services/storage';
 import { Listen, Pronounce, RedPen } from './parts';
 import { useStore } from './store';
@@ -22,6 +22,13 @@ function draw(theme: string, direction: Direction, cards: State['words'], previo
     return card ? [[word.id, card]] : [];
   }));
   return nextWord(words, directionCards, previous, now, seeded(now));
+}
+
+/** Cuándo vuelve la palabra recién contestada. */
+function returns(wait: number) {
+  if (wait <= 60 * 60_000) return `Vuelve en ${Math.max(1, Math.ceil(wait / 60_000))} min.`;
+  const days = Math.max(1, Math.round(wait / 86_400_000));
+  return days === 1 ? 'Vuelve mañana.' : `Vuelve en ${days} días.`;
 }
 
 export function Words() {
@@ -40,8 +47,8 @@ export function Words() {
   const card = state.words[cardKey(word, direction)];
   const now = Date.now();
   const chosenWords = wordsFor(theme);
-  const learned = chosenWords.filter((entry) => (state.words[cardKey(entry, direction)]?.reps ?? 0) >= 2).length;
-  const due = chosenWords.filter((entry) => (state.words[cardKey(entry, direction)]?.due ?? Infinity) <= now).length;
+  const stats = wordStats(state, chosenWords, direction, now);
+  const answeredToday = stats.right + stats.close + stats.wrong;
   const usage = WORD_USAGE[word.en];
 
   useEffect(() => {
@@ -82,8 +89,16 @@ export function Words() {
     <main className="screen">
       <header className="title">
         <h1 tabIndex={-1}>Palabras</h1>
-        <p className="muted">{learned} de {chosenWords.length} afianzadas en este sentido · {due} para repasar</p>
+        <p className="muted">{answeredToday
+          ? `Hoy: ${stats.right} bien · ${stats.close} casi · ${stats.wrong} mal`
+          : 'Todavía no practicaste hoy en este sentido.'}</p>
       </header>
+      <ul className="figures" aria-label="Estado de tus palabras en este sentido">
+        <li><b>{stats.seen}</b><span>vistas de {chosenWords.length}</span></li>
+        <li><b>{stats.weak}</b><span>por reforzar</span></li>
+        <li><b>{stats.due}</b><span>para repasar ahora</span></li>
+        <li><b>{stats.learned}</b><span>afianzadas</span></li>
+      </ul>
       <div className="row">
         <label className="field">
           Tema
@@ -111,6 +126,8 @@ export function Words() {
         {reverse && <Listen text={word.en} />}
       </section>
 
+      {!result && !stats.learned && <p className="muted small">Una palabra queda afianzada cuando la acertás dos veces, con un día o más entre una y otra.</p>}
+
       <form onSubmit={(e) => {
         e.preventDefault();
         if (saving) return;
@@ -133,6 +150,7 @@ export function Words() {
             <RedPen correction={result} />
             <section className="card">
               <p className="model"><span lang="en">{word.en}</span> — {word.es}</p>
+              {card && <p className="muted small">{returns(card.due - now)}</p>}
               {word.note && <ul className="tips"><li>{word.note}</li></ul>}
               {usage && <div><p lang="en">{usage.example}</p><p className="muted small">{usage.translation}</p></div>}
             </section>

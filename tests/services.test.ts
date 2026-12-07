@@ -1,3 +1,6 @@
+import { wordStats, recordWord as saveWord, recordExam as saveExam } from '../src/services/progress';
+import { nextReview } from '../src/domain/scheduler';
+import { initialState as emptyState } from '../src/services/storage';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { curatedFor } from '../src/domain/bank';
 import { review, transcribe } from '../src/services/ai';
@@ -122,3 +125,41 @@ describe('almacenamiento', () => {
     expect(recordDictation(state, exercise, attempt)).toEqual({});
   });
 });
+
+describe('contadores', () => {
+  const word = { id: 'v-rooms:dining room', topicId: 'v-rooms' };
+  const at = new Date(2026, 11, 7, 10).getTime();
+  const attempt = (id: string, outcome: 'right' | 'wrong', when = at) => ({
+    id, at: when, topicId: word.topicId, direction: 'es-en' as const, channel: 'word' as const, outcome, guided: false, review: false,
+  });
+  const cardId = `${word.id}:es-en`;
+
+  it('cambian con cada palabra contestada, no recién al día siguiente', () => {
+    const missed = { ...emptyState(), ...saveWord(emptyState(), cardId, attempt('a', 'wrong')) };
+    expect(wordStats(missed, [word], 'es-en', at)).toMatchObject({ seen: 1, weak: 1, wrong: 1, right: 0, due: 0, learned: 0 });
+    expect(wordStats(missed, [word], 'es-en', at + 11 * 60_000).due).toBe(1);
+    const hit = { ...emptyState(), ...saveWord(emptyState(), cardId, attempt('b', 'right')) };
+    expect(wordStats(hit, [word], 'es-en', at)).toMatchObject({ seen: 1, weak: 0, right: 1, learned: 0 });
+    expect(wordStats(hit, [word], 'en-es', at)).toMatchObject({ seen: 0, right: 0 });
+    const nextDay = at + 25 * 3_600_000;
+    const learned = { ...hit, ...saveWord(hit, cardId, attempt('c', 'right', nextDay)) };
+    expect(wordStats(learned, [word], 'es-en', nextDay)).toMatchObject({ learned: 1, right: 1 });
+  });
+
+  it('no suman como respuesta las preguntas de examen sin contestar', () => {
+    const blank = saveExam(emptyState(), { ...attempt('e', 'wrong'), channel: 'exam', item: 'q1' }, true);
+    expect(blank.attempts).toHaveLength(1);
+    expect(blank.answered).toBeUndefined();
+    expect(blank.today).toBeUndefined();
+    expect(blank.skills).toBeUndefined();
+  });
+
+  it('repasan primero los errores vencidos', () => {
+    const waiting = { topicId: 'v-rooms', patternId: 'v-rooms.1', after: 99 };
+    const ready = { topicId: 'v-rooms', patternId: 'v-rooms.2', after: 0 };
+    expect(nextReview([waiting, ready], 1, at, undefined, true)).toBe(ready);
+    expect(nextReview([waiting], 1, at, undefined, true)).toBe(waiting);
+    expect(nextReview([waiting, ready], 1, at, ready)).toBeUndefined();
+  });
+});
+

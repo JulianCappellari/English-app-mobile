@@ -3,8 +3,10 @@ import { INTROS } from '../content/intros';
 import { situationById } from '../content/situations';
 import { topicById } from '../content/topics';
 import { WORDS } from '../content/words';
+import { lineExercise, promptSeen } from '../domain/bank';
 import { Listen } from './parts';
 import { Icon } from './icons';
+import { useStore } from './store';
 
 /** Explicación y consejos antes de empezar a practicar un tema. */
 export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
@@ -18,6 +20,10 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
   const intro = INTROS[topicId];
   const words = WORDS.filter((word) => word.topicId === topicId);
   const connectors = topic.group === 'Conectores';
+  const { state } = useStore();
+  const seen = new Set(state.seen);
+  // Hecha: ya contestaste todas tus réplicas de esa conversación.
+  const done = situation?.dialogues.map((dialogue) => dialogue.lines.every((line) => !line.you || promptSeen(lineExercise(topicId, line), 'es-en', seen))) ?? [];
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -38,8 +44,15 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
       {situation && (
         <section className="card">
           <h2>Conversar</h2>
+          <p className="muted small">{done.filter(Boolean).length} de {situation.dialogues.length} hechas</p>
+          <button type="button" className="primary" onClick={() => onTalk(Math.max(done.indexOf(false), 0))}>
+            {done.includes(false) ? 'Siguiente conversación' : 'Volver a empezar'}
+          </button>
           {situation.dialogues.map((dialogue, index) => (
-            <button key={dialogue.title} type="button" className="primary" onClick={() => onTalk(index)}>{dialogue.title}</button>
+            <button key={dialogue.title} type="button" className="row-link" onClick={() => onTalk(index)}>
+              <span>{dialogue.title}</span>
+              {done[index] ? <span className="muted small">Hecha</span> : <Icon name="chevron" size={18} />}
+            </button>
           ))}
           <button type="button" onClick={onStart}>Practicar frases sueltas</button>
         </section>

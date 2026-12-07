@@ -70,7 +70,7 @@ Y: Could I change rooms if it doesn't stop? | ¿Podría cambiar de habitación s
 A: Of course. We have a quiet room upstairs. | Claro. Tenemos una habitación tranquila arriba.
 Y: Thank you. I'd really appreciate that. | Gracias. Se lo agradecería mucho.`,
 
-  's-foodproblem': `Un error en la cuenta :: Te cobran algo que no pediste. :: Mozo
+  's-foodproblem': `Te cobran de más :: Te cobran algo que no pediste. :: Mozo
 A: Here is your bill. | Acá tiene su cuenta.
 Y: Excuse me, I think there's a mistake. | Disculpe, creo que hay un error.
 A: Really? What's wrong with it? | ¿En serio? ¿Qué está mal?
@@ -110,7 +110,7 @@ Y: Do I have to wear a helmet? | ¿Tengo que usar casco?
 A: You don't have to, but you should. | No es obligatorio, pero deberías.
 Y: Could you show me the way to the park? | ¿Me indicás cómo llegar al parque?`,
 
-  's-phone': `Mala señal :: Un compañero te llama y se escucha mal. :: Compañero
+  's-phone': `Un cambio de horario :: Un compañero te llama y se escucha mal. :: Compañero
 A: Hello? Can you hear me? | ¿Hola? ¿Me escuchás?
 Y: Sorry, I can't hear you very well. | Perdón, no te escucho muy bien.
 A: I'm on the train. Is that better? | Estoy en el tren. ¿Ahora mejor?
@@ -120,7 +120,7 @@ Y: Did you say three o'clock? | ¿Dijiste a las tres?
 A: That's right. Can you tell Tom? | Exacto. ¿Le podés avisar a Tom?
 Y: Sure, I'll send him a message now. | Dale, le mando un mensaje ahora.`,
 
-  's-paraphrase': `En la ferretería :: Necesitás una herramienta y no sabés cómo se llama. :: Vendedor
+  's-paraphrase': `Colgar un cuadro :: Necesitás una herramienta y no sabés cómo se llama. :: Vendedor
 A: Can I help you find anything? | ¿Te ayudo a encontrar algo?
 Y: Yes, but I don't know the word in English. | Sí, pero no sé la palabra en inglés.
 A: No problem. What do you need it for? | No hay problema. ¿Para qué lo necesitás?
@@ -160,7 +160,7 @@ Y: If I could choose, I would live near the sea. | Si pudiera elegir, viviría c
 A: And would you buy a big house? | ¿Y comprarías una casa grande?
 Y: No, I would rather help my family. | No, preferiría ayudar a mi familia.`,
 
-  's-doubt': `El fin de semana :: Te preguntan por tus planes y todavía no decidiste. :: Julia
+  's-doubt': `¿Vas a la fiesta? :: Te preguntan por tus planes y todavía no decidiste. :: Julia
 A: What are you doing this weekend? | ¿Qué vas a hacer este fin de semana?
 Y: I'm not sure yet. I might visit my parents. | Todavía no sé. Quizás visite a mis padres.
 A: Are you coming to the party on Saturday? | ¿Venís a la fiesta el sábado?

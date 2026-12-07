@@ -21,8 +21,8 @@ const attemptFor = (question: Question, answer: string): Attempt => {
   };
 };
 
-const recordAll = (state: State, attempts: Attempt[]) =>
-  attempts.reduce<Partial<State>>((changes, attempt) => ({ ...changes, ...recordExam({ ...state, ...changes }, attempt) }), {});
+const recordAll = (state: State, entries: { attempt: Attempt; blank: boolean }[]) =>
+  entries.reduce<Partial<State>>((changes, { attempt, blank }) => ({ ...changes, ...recordExam({ ...state, ...changes }, attempt, blank) }), {});
 
 export function Exam({ onExit }: { onExit: () => void }) {
   const { state, update } = useStore();
@@ -61,8 +61,11 @@ export function Exam({ onExit }: { onExit: () => void }) {
     if (!run || done.current) return;
     done.current = true;
     if (run.timed) {
-      const attempts = run.questions.map((q, i) => attemptFor(q, latest.current[i] ?? ''));
-      void update((s) => recordAll(s, attempts));
+      const entries = run.questions.map((q, i) => {
+        const answer = latest.current[i] ?? '';
+        return { attempt: attemptFor(q, answer), blank: !answer.trim() };
+      });
+      void update((s) => recordAll(s, entries));
     }
     setFinished(true);
   }

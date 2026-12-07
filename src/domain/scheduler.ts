@@ -62,6 +62,12 @@ export const retryDue = (retry: Retry, answered: number, now: number) =>
 export const dueRetry = (queue: Retry[], answered: number, topicIds: string[], now = Date.now(), direction?: Direction) =>
   queue.find((r) => retryDue(r, answered, now) && topicIds.includes(r.topicId) && (!direction || !r.direction || r.direction === direction));
 
+/** En «Practicar mis errores» van primero los vencidos, que son los que cuenta el aviso del inicio. */
+export function nextReview(queue: Retry[], answered: number, now: number, previous?: Retry, first = false): Retry | undefined {
+  const pool = previous ? queue.filter((r) => retryKey(r) !== retryKey(previous)) : queue;
+  return pool.find((r) => retryDue(r, answered, now)) ?? (first ? pool[0] : undefined);
+}
+
 export function updateRetries(queue: Retry[], target: Retry, outcome: Outcome, answered: number, now: number): Retry[] {
   const key = retryKey(target);
   const existing = queue.find((retry) => retryKey(retry) === key);

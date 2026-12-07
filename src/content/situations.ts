@@ -2,7 +2,13 @@
 // Diálogo: "Título :: contexto :: quién te habla" y una línea por turno: "A:" la otra persona, "Y:" vos.
 // "inglés ~ otra forma válida | español"
 
+import { ALTERNATIVES } from './situations-alts';
+import { DAILY_DIALOGUES } from './situations-daily';
+import { LONDON_DIALOGUES } from './situations-london';
 import { MORE_DIALOGUES } from './situations-more';
+import { TALK_DIALOGUES } from './situations-talk';
+
+const EXTRA: Record<string, string[]> = { ...LONDON_DIALOGUES, ...DAILY_DIALOGUES, ...TALK_DIALOGUES };
 
 export interface Line { you: boolean; en: string[]; es: string }
 export interface Dialogue { title: string; setting: string; other: string; lines: Line[] }
@@ -25,14 +31,16 @@ function dialogue(raw: string): Dialogue {
   const [title, setting, other] = head.split('::').map((x) => x.trim());
   const lines = rest.map((line) => {
     const [en, es] = line.slice(2).split('|').map((x) => x.trim());
-    return { you: line.startsWith('Y:'), en: en.split('~').map((x) => x.trim()), es };
+    const written = en.split('~').map((x) => x.trim());
+    const you = line.startsWith('Y:');
+    return { you, en: you ? [...new Set([...written, ...(ALTERNATIVES[written[0]] ?? [])])] : written, es };
   });
   return { title, setting, other, lines };
 }
 
 const s = (id: string, group: Situation['group'], title: string, goal: string, uses: string[], tips: string[],
   avoid: [string, string], phrases: [string, string][], ...dialogues: string[]): Situation =>
-  ({ id, group, title, goal, uses, tips, avoid, phrases, dialogues: [...dialogues, MORE_DIALOGUES[id]].map(dialogue) });
+  ({ id, group, title, goal, uses, tips, avoid, phrases, dialogues: [...dialogues, MORE_DIALOGUES[id], ...EXTRA[id]].map(dialogue) });
 
 export const SITUATIONS: Situation[] = [
   s('s-arrival', 'Viaje a Londres', '1 · Arriving in London', 'Registrarte en un hotel, pedir cosas, deletrear tu apellido y ofrecer algo para tomar.',

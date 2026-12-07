@@ -2,7 +2,7 @@ import { promptKey, sourceFor } from '../domain/bank';
 import { discountAssisted, retryKey, reviewWord, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
 import { markPracticeHelp } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
-import { countAnswer, type Attempt, type State } from './storage';
+import { countAnswer, dayKey, type Attempt, type State } from './storage';
 
 export const newAttemptId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
 export const skillKey = (topicId: string, direction: Direction) => `${topicId}:${direction}`;
@@ -107,6 +107,25 @@ export function recordWord(state: State, cardId: string, attempt: Attempt): Part
   };
 }
 
+/** Lo que muestran los contadores de palabras: lo de hoy cambia en cada respuesta; «afianzada» exige otro día. */
+export function wordStats(state: State, words: { id: string; topicId: string }[], direction: Direction, now: number) {
+  const cards = words.flatMap((word) => state.words[`${word.id}:${direction}`] ?? []);
+  const topics = new Set(words.map((word) => word.topicId));
+  const day = dayKey(new Date(now));
+  // El historial guarda los últimos 250 intentos, de sobra para un día.
+  const today = state.attempts.filter((attempt) => attempt.channel === 'word' && attempt.direction === direction &&
+    topics.has(attempt.topicId) && dayKey(new Date(attempt.at)) === day);
+  return {
+    seen: cards.length,
+    learned: cards.filter((card) => card.reps >= 2).length,
+    weak: cards.filter((card) => card.reps === 0).length,
+    due: cards.filter((card) => card.due <= now).length,
+    right: today.filter((attempt) => attempt.outcome === 'right').length,
+    close: today.filter((attempt) => attempt.outcome === 'close').length,
+    wrong: today.filter((attempt) => attempt.outcome === 'wrong').length,
+  };
+}
+
 export function recordDictation(state: State, exercise: Exercise, attempt: Attempt): Partial<State> {
   if (state.attempts.some((saved) => saved.id === attempt.id)) return {};
   const key = dictationKey(exercise);
@@ -117,8 +136,10 @@ export function recordDictation(state: State, exercise: Exercise, attempt: Attem
   };
 }
 
-export function recordExam(state: State, attempt: Attempt): Partial<State> {
+export function recordExam(state: State, attempt: Attempt, blank = false): Partial<State> {
   if (attempt.outcome === 'unscored' || state.attempts.some((saved) => saved.id === attempt.id)) return {};
+  // Sin contestar: queda para volver sobre la pregunta, pero no es una respuesta ni mide el tema.
+  if (blank) return { attempts: [attempt, ...state.attempts].slice(0, 250) };
   const skill = skillKey(attempt.topicId, attempt.direction);
   return {
     ...countAnswer(state, new Date(attempt.at)),
