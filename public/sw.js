@@ -1,5 +1,5 @@
 // Funciona sin conexión: red primero para la página, caché primero para los archivos con hash.
-const CACHE = 'cuaderno-v3';
+const CACHE = 'cuaderno-v4';
 
 async function cachePage(cache, request, response) {
   const html = await response.clone().text();
@@ -15,6 +15,7 @@ self.addEventListener('install', (event) => {
     const page = await fetch('./', { cache: 'no-store' });
     if (!page.ok) throw new Error('No se pudo precargar el cuaderno.');
     await cachePage(cache, './', page);
+    await cache.add('./icon-512.png?v=2');
     await self.skipWaiting();
   })());
 });
