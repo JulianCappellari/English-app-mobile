@@ -27,6 +27,10 @@ export interface Attempt {
   channel: 'keyboard' | 'hand' | 'word' | 'dictation' | 'exam';
   /** Pregunta de examen contestada, para volver sobre las falladas. */
   item?: string;
+  /** Estructura de una consigna traducida para variar la práctica. */
+  patternId?: string;
+  /** Una réplica hecha dentro de un diálogo, no durante la práctica de frases. */
+  conversation?: true;
   outcome: Outcome | 'unscored';
   guided: boolean;
   review: boolean;
@@ -88,6 +92,8 @@ const isMistake = (x: unknown): x is Mistake => isObject(x) && timestamp(x.at) &
 const isAttempt = (x: unknown): x is Attempt => isObject(x) && isString(x.id, 80) && !!x.id && timestamp(x.at) &&
   isTopic(x.topicId) && isDirection(x.direction) && ['keyboard', 'hand', 'word', 'dictation', 'exam'].some((mode) => mode === x.channel) &&
   (x.item === undefined || isString(x.item, 40)) &&
+  (x.patternId === undefined || pattern(x.patternId, x.topicId)) &&
+  (x.conversation === undefined || (x.conversation === true && x.channel === 'keyboard' && x.direction === 'es-en' && x.review === false)) &&
   ['wrong', 'close', 'right', 'unscored'].some((outcome) => outcome === x.outcome) && typeof x.guided === 'boolean' &&
   typeof x.review === 'boolean' && focus(x.focus);
 const isAccepted = (x: unknown): x is string[] => Array.isArray(x) && x.every((value) => isString(value, 600) && !!value.trim());

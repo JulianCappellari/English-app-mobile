@@ -151,6 +151,7 @@ summary:has(.aside)::after { margin-left: 0; }
 .action > span:not(.badge) { flex: 1; display: flex; flex-direction: column; line-height: 1.35; }
 .action small, .tile small { font-weight: 400; font-size: 0.875rem; color: var(--muted); }
 .action > svg { color: var(--brand); }
+.action.suggested { border-color: var(--brand); background: var(--brand-soft); }
 .badge { min-width: 1.75rem; height: 1.75rem; padding-inline: 0.3rem; border-radius: 999px; background: var(--red-soft); color: var(--red); display: grid; place-items: center; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
 .tile { flex-direction: column; justify-content: flex-start; gap: 0.3rem; padding: 0.85rem 0.4rem; border-radius: var(--r-card); text-align: center; line-height: 1.25; }

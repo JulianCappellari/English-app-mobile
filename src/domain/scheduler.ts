@@ -47,7 +47,7 @@ export function chooseTopic(topicIds: string[], skills: Record<string, Skill>, p
     const s = skills[id];
     if (!s) return 1.6;
     const weakness = 1 - retention(s, now);
-    const staleness = Math.min((now - s.lastAt) / (3 * DAY), 1);
+    const staleness = Math.min(Math.max(0, now - s.lastAt) / (3 * DAY), 1);
     return 0.15 + weakness * weakness * 4 + staleness;
   });
   let roll = rng() * weights.reduce((a, b) => a + b, 0);

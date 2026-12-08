@@ -11,6 +11,7 @@ import { ConversationHub } from './ui/ConversationHub';
 import { StoreProvider } from './ui/store';
 import { Words } from './ui/Words';
 import { Icon } from './ui/icons';
+import type { Direction } from './domain/types';
 import './styles.css';
 
 const TABS = [
@@ -43,6 +44,7 @@ class Recovery extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 function App() {
   const [tab, setTab] = useState<Tab>('home');
+  const [wordDirection, setWordDirection] = useState<Direction>('es-en');
   const [session, setSession] = useState<Session | null>(null);
   const lastSession = useRef<Session | null>(null);
   const restoreFocus = useRef(false);
@@ -81,8 +83,12 @@ function App() {
 
   return (
     <>
-      {tab === 'home' && <Home start={start} />}
-      {tab === 'words' && <Words />}
+      {tab === 'home' && <Home start={start} openWords={(direction) => {
+        setWordDirection(direction);
+        setTab('words');
+        window.scrollTo(0, 0);
+      }} />}
+      {tab === 'words' && <Words initialDirection={wordDirection} />}
       {tab === 'lab' && <LabScreen start={start} />}
       {tab === 'progress' && <Progress start={start} />}
       {tab === 'settings' && <Settings />}

@@ -27,10 +27,14 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   const skill = skillKey(topicId, direction);
   const key = promptKey(exercise, direction);
   const variantKey = `${exercise.id}:${direction}`;
+  const performed: Attempt = {
+    ...attempt, patternId: exercise.patternId,
+    conversation: exercise.line && !target && !attempt.review && direction === 'es-en' && attempt.channel === 'keyboard' ? true : undefined,
+  };
   const next: Partial<State> = {
     ...counts,
     seen: state.seen.includes(key) ? state.seen : [...state.seen, key],
-    attempts: [attempt, ...state.attempts].slice(0, 250),
+    attempts: [performed, ...state.attempts].slice(0, 250),
   };
   if (personalVariant) {
     const known = state.accepted[variantKey] ?? [];

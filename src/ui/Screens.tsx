@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TOPICS, topicById } from '../content/topics';
 import { WORDS } from '../content/words';
-import { retention, retryDue, type Skill } from '../domain/scheduler';
+import type { Step } from '../domain/coach';
+import { retention, type Skill } from '../domain/scheduler';
+import type { Direction } from '../domain/types';
+import { canReview } from '../services/practice-plan';
 import { reviewForMistake, skillKey, wordStats } from '../services/progress';
+import { studyAdvice } from '../services/study-advice';
 import { currentStreak, dayKey, GOALS, initialState, loadAi, MODELS, parseBackup, saveAi, type State } from '../services/storage';
 import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
@@ -37,14 +41,32 @@ function Ring({ done, goal }: { done: number; goal: number }) {
 
 const WAYS = [['es-en', 'ES → EN', 'Español a inglés'], ['en-es', 'EN → ES', 'Inglés a español'], ['mixed', 'Mezclado', 'Los dos sentidos']] as const;
 
-export function Home({ start }: { start: (s: Session) => void }) {
+export function Home({ start, openWords }: { start: (s: Session) => void; openWords: (direction: Direction) => void }) {
   const { state, update } = useStore();
   const [query, setQuery] = useState('');
+  const [clock, refreshClock] = useState(Date.now);
+  useEffect(() => {
+    const refresh = () => refreshClock(Date.now());
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const done = state.today.day === dayKey() ? state.today.count : 0;
   const left = Math.max(state.goal - done, 0);
   const streak = currentStreak(state);
-  const weak = Object.entries(state.skills).filter(([, s]) => current(s) < 0.65).sort((a, b) => current(a[1]) - current(b[1])).slice(0, 3);
-  const due = state.retries.filter((retry) => retryDue(retry, state.answered, Date.now())).length;
+  const { step: suggestion, weak, direction, wordDirection, dueErrors: due, dueInDirection, hasReview } =
+    useMemo(() => studyAdvice(state, Math.max(clock, Date.now())), [clock, state]);
+  const olderReview = hasReview ? undefined : state.mistakes.map((mistake) => reviewForMistake(state, mistake)).find(canReview);
+  const follow = (step: Step) => {
+    if (step.kind === 'words') openWords(wordDirection);
+    else if (step.kind === 'errors') start({ mode: 'review', direction });
+    else if (step.kind === 'difficulties') start({ mode: 'lab', kind: 'smart' });
+    else if (step.kind === 'topic') start({ mode: 'topic', topicId: step.topicId });
+    else start({ mode: 'conversation' });
+  };
   const found = query.trim() ? TOPICS.filter((t) => fold(`${t.title} ${t.group}`).includes(fold(query.trim()))) : null;
   const topicRow = (t: (typeof TOPICS)[number]) => (
     <button key={t.id} type="button" className="row-link" onClick={() => start({ mode: 'topic', topicId: t.id })}>
@@ -75,10 +97,20 @@ export function Home({ start }: { start: (s: Session) => void }) {
         ))}
       </div>
 
-      {(state.retries.length > 0 || state.mistakes.length > 0) && (
-        <button type="button" className="action" onClick={() => start(state.retries.length
-          ? { mode: 'review' }
-          : { mode: 'review', target: reviewForMistake(state, state.mistakes[0]) })}>
+      {suggestion && (
+        <button type="button" className="action suggested" onClick={() => follow(suggestion)}>
+          <Icon name="target" size={26} />
+          <span>
+            <small>Te conviene ahora</small>
+            {suggestion.title}
+            <small>{suggestion.reason}</small>
+          </span>
+          <Icon name="chevron" size={18} />
+        </button>
+      )}
+
+      {(suggestion?.kind !== 'errors' || due > dueInDirection) && (hasReview || olderReview) && (
+        <button type="button" className="action" onClick={() => start({ mode: 'review', target: olderReview })}>
           <Icon name="repeat" size={26} />
           <span>
             Practicar mis errores
@@ -111,10 +143,10 @@ export function Home({ start }: { start: (s: Session) => void }) {
       {!!weak.length && (
         <>
           <h2>Para pulir</h2>
-          {weak.map(([id, s]) => (
+          {weak.map(({ id, value }) => (
             <button key={id} type="button" className="card link" onClick={() => start({ mode: 'topic', topicId: id })}>
               <strong>{topicById(id).title}</strong>
-              <Meter value={current(s)} label="Dominio" />
+              <Meter value={value} label="Dominio" />
             </button>
           ))}
         </>

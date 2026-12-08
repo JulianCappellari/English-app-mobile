@@ -6,6 +6,7 @@ import { addFindings, vocabKey, type Finding } from '../domain/lab/model';
 import { seeded } from '../domain/rng';
 import { nextWord } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
+import { creditWord } from '../services/lab';
 import { newAttemptId, recordWord, wordStats } from '../services/progress';
 import type { State } from '../services/storage';
 import { Listen, Pronounce, RedPen } from './parts';
@@ -31,11 +32,11 @@ function returns(wait: number) {
   return days === 1 ? 'Vuelve mañana.' : `Vuelve en ${days} días.`;
 }
 
-export function Words() {
+export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direction }) {
   const { state, update } = useStore();
   const [theme, setTheme] = useState('all');
-  const [reverse, setReverse] = useState(false);
-  const [word, setWord] = useState(() => draw('all', 'es-en', state.words));
+  const [reverse, setReverse] = useState(initialDirection === 'en-es');
+  const [word, setWord] = useState(() => draw('all', initialDirection, state.words));
   const [text, setText] = useState('');
   const [result, setResult] = useState<Correction | null>(null);
   const [saving, setSaving] = useState(false);
@@ -79,7 +80,9 @@ export function Words() {
         origin: 'ex:word:' + word.id.slice(0, 100), sentence: word.es, confidence: 'high',
       },
     }] : [];
-    void update((latest) => ({ lab: addFindings(latest.lab, missed, id, at), ...recordWord(latest, cardKey(word, direction), {
+    // Solo cuenta al producir la palabra en inglés.
+    const credit = outcome === 'right' && !reverse;
+    void update((latest) => ({ lab: credit ? creditWord(latest.lab, word, answer, id, at) : addFindings(latest.lab, missed, id, at), ...recordWord(latest, cardKey(word, direction), {
       id, at, topicId: word.topicId, direction, outcome, channel: 'word', guided: false, review: !!card,
       focus: r.issues[0]?.type,
     }) })).finally(() => setSaving(false));

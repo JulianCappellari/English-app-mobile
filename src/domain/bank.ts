@@ -72,11 +72,13 @@ interface ExerciseOptions {
   patternId?: string;
   matches?: (exercise: Exercise) => boolean;
   previousId?: string;
+  /** Presupuesto para una búsqueda opcional. Sin él, se comprueba el agotamiento real. */
+  sampleLimit?: number;
 }
 
 /** Busca material nuevo y verifica el agotamiento real de cada patrón si el muestreo rápido falla. */
 export function findFreshExercise(topicId: string, seen: ReadonlySet<string>, seed: number, options: ExerciseOptions = {}): Exercise | undefined {
-  const { direction, patternId, matches = () => true, previousId } = options;
+  const { direction, patternId, matches = () => true, previousId, sampleLimit } = options;
   const rng = seeded(seed);
   const indices = Array.from({ length: patternCount(topicId) }, (_, i) => i)
     .filter((i) => !patternId || patternId === `${topicId}.${i}`);
@@ -85,11 +87,12 @@ export function findFreshExercise(topicId: string, seen: ReadonlySet<string>, se
   const curated = curatedFor(topicId).filter((item) => (!patternId || item.patternId === patternId) && fresh(item));
 
   if (curated.length && (!indices.length || rng() < 0.3)) return pick(rng, curated);
-  for (let attempt = 0; attempt < 40 && indices.length; attempt++) {
+  for (let attempt = 0; attempt < (sampleLimit ?? 40) && indices.length; attempt++) {
     const exercise = fromPattern(topicId, pick(rng, indices), rng);
     if (fresh(exercise)) return exercise;
   }
   if (curated.length) return pick(rng, curated);
+  if (sampleLimit !== undefined) return undefined;
   for (const index of indices) {
     for (const exercise of enumerate((choice) => fromPattern(topicId, index, choice))) {
       if (fresh(exercise)) return exercise;

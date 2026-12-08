@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { conceptById } from '../content/lab-concepts';
 import { situationById } from '../content/situations';
 import { topicById } from '../content/topics';
-import { findFreshExercise, nextExercise, promptSeen, sourceFor, textsFor, TOPIC_IDS, lineById } from '../domain/bank';
+import { sourceFor } from '../domain/bank';
 import { correct, hasNegation, type Correction, type IssueType } from '../domain/correct';
 import { consultedFindings } from '../domain/lab/analyze';
-import { bilingualPair, matchesComprehension } from '../domain/lab/comprehension';
-import { addFindings, isDue, ranked, type Finding, type SessionMode } from '../domain/lab/model';
-import { pick, seeded } from '../domain/rng';
-import { chooseTopic, dueRetry, nextReview, type Outcome, type Retry } from '../domain/scheduler';
-import type { Direction, Exercise } from '../domain/types';
+import { bilingualPair } from '../domain/lab/comprehension';
+import { addFindings, type Finding, type SessionMode } from '../domain/lab/model';
+import type { Outcome } from '../domain/scheduler';
 import { explainError, review, transcribe, type AiReview } from '../services/ai';
 import { practiceFindings, recordPractice, type PracticeEvent } from '../services/lab';
-import { markTranslationAssisted, newAttemptId, recordTranslation, skillKey } from '../services/progress';
+import { markTranslationAssisted, newAttemptId, recordTranslation } from '../services/progress';
+import { planPractice, type PlannedTurn, type TranslationSession } from '../services/practice-plan';
 import { dayKey, loadAi, type State } from '../services/storage';
 import { AddDifficulty, Marker, markedFragments, SavedFindings, type Marks } from './lab/shared';
 import { Handwriting, Listen, Pronounce, RedPen, type HandwritingHandle } from './parts';
@@ -21,17 +19,9 @@ import { TopicIntro } from './TopicIntro';
 import { Conversation } from './Conversation';
 import { Icon } from './icons';
 
-export type Session = { mode: 'mix' } | { mode: 'topic'; topicId: string } | { mode: 'texts' } | { mode: 'review'; target?: Retry } | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'conversation' } |
+export type Session = TranslationSession | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'conversation' } |
   { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'import' };
-type TranslationSession = Exclude<Session, { mode: 'conversation' } | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'lab' } | { mode: 'import' }>;
-
-interface Turn {
-  id: string;
-  exercise: Exercise;
-  direction: Direction;
-  purpose: 'new' | 'review' | 'repeat' | 'difficulty';
-  target?: Retry;
-}
+type Turn = PlannedTurn & { id: string };
 
 const PURPOSE = { new: 'Frase nueva', review: 'Repaso de un error', repeat: 'Repaso del banco', difficulty: 'De tus dificultades' };
 export const FOCUS_LABELS: Record<IssueType, string> = {
@@ -41,74 +31,8 @@ export const FOCUS_LABELS: Record<IssueType, string> = {
 };
 
 function draw(state: State, session: TranslationSession, previous?: Turn): Turn | null {
-  const seed = Math.floor(Math.random() * 2 ** 31);
-  const rng = seeded(seed);
-  const seen = new Set(state.seen);
-  const now = Date.now();
-  const configured = state.direction === 'mixed' ? undefined : state.direction;
-  let direction = configured ?? (rng() < 0.5 ? 'en-es' : 'es-en');
-  const start = (exercise: Exercise, purpose: Turn['purpose'], target?: Retry): Turn => ({
-    id: newAttemptId(), exercise, direction, purpose, target,
-  });
-  const previousId = previous?.exercise.id;
-  const topics = session.mode === 'topic' ? [session.topicId] : TOPIC_IDS;
-  const options = () => ({ direction, previousId });
-  const drawText = (topicId?: string) => {
-    const texts = textsFor(topicId);
-    const fresh = texts.filter((exercise) => !promptSeen(exercise, direction, seen));
-    const alternatives = texts.filter((exercise) => exercise.id !== previousId);
-    return fresh.length ? pick(rng, fresh) : pick(rng, alternatives.length ? alternatives : texts);
-  };
-  if (session.mode === 'texts') {
-    const text = drawText();
-    return start(text, promptSeen(text, direction, seen) ? 'repeat' : 'new');
-  }
-
-  const retry = session.mode === 'review'
-    ? (!previous && session.target) || nextReview(state.retries, state.answered, now, previous?.target, !previous)
-    : dueRetry(state.retries, state.answered, topics, now, configured);
-  if (retry) {
-    direction = retry.direction ?? direction;
-    const line = retry.line ? lineById(retry.topicId, retry.line) : undefined;
-    if (line) return start(line, 'review', retry);
-    if (retry.cue === 'negation') {
-      const matches = (exercise: Exercise) => hasNegation(exercise.en[0], 'en');
-      const negative = findFreshExercise(retry.topicId, seen, seed, { ...options(), patternId: retry.patternId, matches }) ??
-        findFreshExercise(retry.topicId, seen, seed, { ...options(), matches });
-      if (negative) return start(negative, 'review', retry);
-    }
-    if (retry.patternId.endsWith('.text') && textsFor(retry.topicId).length) {
-      const alternate = textsFor(retry.topicId).filter((exercise) => exercise.id !== previousId && !promptSeen(exercise, direction, seen));
-      const exercise = alternate.length ? pick(rng, alternate) : findFreshExercise(retry.topicId, seen, seed, options()) ?? drawText(retry.topicId);
-      return start(exercise, 'review', retry);
-    }
-    const exercise = nextExercise(retry.topicId, seen, seed, retry.patternId, options());
-    return start(exercise, 'review', retry);
-  }
-  if (session.mode === 'review') return null;
-
-  // De vez en cuando aparece una frase nueva con una estructura que tenés pendiente.
-  if (session.mode === 'mix' && rng() < 0.3) {
-    const pending = ranked(state.lab.items.filter((item) => isDue(item, now) && (direction === 'en-es'
-      ? /^understand:(?:negation|quantity|modality|tense)$/.test(item.key) : conceptById(item.conceptId)?.match)), now);
-    for (const item of pending.slice(0, 3)) {
-      const match = conceptById(item.conceptId)?.match;
-      const from = Math.floor(rng() * topics.length);
-      for (const candidate of [...topics.slice(from), ...topics.slice(0, from)]) {
-        const exercise = findFreshExercise(candidate, seen, seed, { ...options(), matches: (e) => direction === 'en-es'
-          ? matchesComprehension(item.key, e.en[0]) : !!match?.test(e.en[0]) });
-        if (exercise) return start(exercise, 'difficulty');
-      }
-    }
-  }
-
-  const skills = Object.fromEntries(topics.map((topic) => [topic, state.directionSkills[skillKey(topic, direction)] ?? state.skills[topic]]));
-  const topic = chooseTopic(topics, skills, previous?.exercise.topicId, now, rng);
-  for (const candidate of [topic, ...topics.filter((item) => item !== topic)]) {
-    const exercise = findFreshExercise(candidate, seen, seed, options());
-    if (exercise) return start(exercise, 'new');
-  }
-  return start(nextExercise(topic, seen, seed, undefined, options()), 'repeat');
+  const turn = planPractice(state, session, Date.now(), Math.floor(Math.random() * 2 ** 31), previous);
+  return turn ? { ...turn, id: newAttemptId() } : null;
 }
 
 const toOutcome = (c: Correction): Outcome =>
@@ -138,7 +62,7 @@ interface Result {
 
 export function Practice({ session, onExit }: { session: TranslationSession; onExit: () => void }) {
   const { state, update } = useStore();
-  const [turn, setTurn] = useState(() => draw(state, session));
+  const [turn, setTurn] = useState<Turn | null>(() => session.mode === 'topic' ? null : draw(state, session));
   const [mode, setMode] = useState(state.entryMode);
   const [intro, setIntro] = useState(session.mode === 'topic');
   const [talk, setTalk] = useState<number | null>(null);
@@ -146,7 +70,7 @@ export function Practice({ session, onExit }: { session: TranslationSession; onE
     return <Conversation topicId={session.topicId} index={talk} onExit={() => setTalk(null)} />;
   }
   if (intro && session.mode === 'topic') {
-    return <TopicIntro topicId={session.topicId} onExit={onExit} onTalk={setTalk} onStart={() => { setIntro(false); window.scrollTo(0, 0); }} />;
+    return <TopicIntro topicId={session.topicId} onExit={onExit} onTalk={setTalk} onStart={() => { setTurn(draw(state, session)); setIntro(false); window.scrollTo(0, 0); }} />;
   }
   if (!turn) {
     return <main className="screen">
@@ -253,7 +177,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       target: turn.target,
       personalVariant: value.personal,
       selfRating: value.selfRating,
-      cue: negation ? 'negation' : undefined,
+      cue: negation && hasNegation(english, 'en') ? 'negation' : undefined,
       attempt: {
         id: turn.id, at, topicId: exercise.topicId, direction, focus, outcome, guided: helped,
         review: !!turn.target, channel: value.manual || mode === 'hand' ? 'hand' : 'keyboard',
@@ -366,6 +290,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
           <b aria-hidden="true">{toEs ? 'EN → ES' : 'ES → EN'}</b>
           <span>{toEs ? 'Traducí al español' : 'Traducí al inglés'}. {exercise.kind === 'text' && turn.purpose === 'new' ? 'Texto nuevo' : PURPOSE[turn.purpose]}</span>
         </p>
+        {turn.why && <p className="muted small">{turn.why}</p>}
         <h1 ref={heading} tabIndex={-1} lang={toEs ? 'en' : 'es'} className={exercise.kind === 'text' ? 'long' : ''}>{source}</h1>
         {!toEs && exercise.hint && <p className="muted small">{exercise.hint}</p>}
         {toEs && <Listen text={english} />}
