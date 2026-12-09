@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { TOPICS, topicById } from '../content/topics';
 import { WORDS } from '../content/words';
 import type { Step } from '../domain/coach';
-import { retention, type Skill } from '../domain/scheduler';
+import { ENOUGH_RECALLS, recallPace, retention, type Skill } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 import { canReview } from '../services/practice-plan';
+import { DICTATION_LEVELS, dictationLevel } from '../domain/coach';
 import { reviewForMistake, skillKey, wordStats } from '../services/progress';
 import { studyAdvice } from '../services/study-advice';
 import { currentStreak, dayKey, GOALS, initialState, loadAi, MODELS, parseBackup, saveAi, type State } from '../services/storage';
@@ -185,6 +186,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
   const words = ([['es-en', 'Escribiendo en inglés'], ['en-es', 'Escribiendo en español']] as const)
     .map(([id, label]) => ({ label, ...wordStats(state, WORDS, id, Date.now()) }))
     .filter((entry) => entry.seen);
+  const memory = recallPace(state.attempts);
   return (
     <main className="screen">
       <header className="title">
@@ -197,6 +199,9 @@ export function Progress({ start }: { start: (s: Session) => void }) {
         {words.map((entry) => <p key={entry.label}>
           {entry.label}: {entry.seen} de {WORDS.length} vistas · {entry.weak} por reforzar · {entry.learned} afianzadas
         </p>)}
+        <p className="muted small">{memory.tests < ENOUGH_RECALLS
+          ? `Para ajustar los plazos a tu memoria hacen falta ${ENOUGH_RECALLS} repasos a tiempo. Van ${memory.tests}.`
+          : `Recordaste ${memory.right} de ${memory.tests} repasos a tiempo: ${memory.pace < 1 ? 'las palabras vuelven antes' : memory.pace > 1 ? 'los plazos se alargan' : 'los plazos quedan como están'}.`}</p>
       </section>}
       {!!reviewed.length && (
         <section className="card">
@@ -207,6 +212,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
       {!!dictations.length && <section className="card">
         <h2>Dictado</h2>
         <p>{dictations.filter((attempt) => attempt.outcome === 'right').length} de {dictations.length} frases recientes transcritas correctamente.</p>
+        <p className="muted small">Nivel actual: {DICTATION_LEVELS[dictationLevel(state.attempts)].label}.</p>
       </section>}
       <h2>Últimos errores</h2>
       {!state.mistakes.length && <p className="card muted">Todavía no hay errores de frases. Las palabras que erres aparecen en «Dificultades».</p>}

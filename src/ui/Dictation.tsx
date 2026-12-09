@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { findFreshExercise, nextExercise, TOPIC_IDS } from '../domain/bank';
+import { DICTATION_LEVELS } from '../domain/coach';
 import { correct, type Correction } from '../domain/correct';
+import { planDictation } from '../services/practice-plan';
 import { dictationKey, newAttemptId, recordDictation } from '../services/progress';
 import { canSpeak } from '../services/speech';
 import type { State } from '../services/storage';
@@ -9,16 +10,7 @@ import { useStore } from './store';
 import { Icon } from './icons';
 
 function draw(state: State, previousId?: string) {
-  const seed = Math.floor(Math.random() * 2 ** 31);
-  const direction = 'en-es';
-  const seen = new Set(state.seen.filter((key) => key.startsWith('dictation:')).map((key) => key.replace(/^dictation:/, 'en-es:')));
-  const index = seed % TOPIC_IDS.length;
-  const topics = [...TOPIC_IDS.slice(index), ...TOPIC_IDS.slice(0, index)];
-  for (const topic of topics) {
-    const fresh = findFreshExercise(topic, seen, seed, { direction, previousId });
-    if (fresh) return { exercise: fresh, id: newAttemptId() };
-  }
-  return { exercise: nextExercise(topics[0], seen, seed, undefined, { direction, previousId }), id: newAttemptId() };
+  return { ...planDictation(state, Math.floor(Math.random() * 2 ** 31), Date.now(), previousId), id: newAttemptId() };
 }
 
 export function Dictation({ onExit }: { onExit: () => void }) {
@@ -30,7 +22,7 @@ export function Dictation({ onExit }: { onExit: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const recorded = useRef(false);
-  const { exercise, id } = turn;
+  const { exercise, id, level, review } = turn;
   const source = exercise.en[0];
   const repeated = state.seen.includes(dictationKey(exercise));
 
@@ -64,6 +56,9 @@ export function Dictation({ onExit }: { onExit: () => void }) {
     {canSpeak() ? <>
       <section className="card">
         <p>Escuchá la frase y escribí en inglés tal como la oís.</p>
+        <p className="muted small">{review
+          ? 'Vuelve una frase que antes no salió.'
+          : `Ahora: ${DICTATION_LEVELS[level].label}. Dos aciertos seguidos las alargan; un error las acorta.`}</p>
         <Listen key={id} text={source} hideTranscript />
       </section>
       <form onSubmit={(event) => { event.preventDefault(); if (text.trim()) check(text); }}>

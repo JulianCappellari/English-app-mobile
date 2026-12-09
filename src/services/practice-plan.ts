@@ -1,14 +1,14 @@
 import { conceptById } from '../content/lab-concepts';
 import { topicById } from '../content/topics';
-import { curatedFor, findFreshExercise, lineById, patternCount, promptKey, promptSeen, textsFor, TOPIC_IDS } from '../domain/bank';
-import { difficultyOf, levelFor, mixedDirection, pickByLevel, planTopic } from '../domain/coach';
+import { curatedFor, findFreshExercise, lineById, nextExercise, patternCount, promptKey, promptSeen, textsFor, TOPIC_IDS } from '../domain/bank';
+import { DICTATION_LEVELS, dictationLevel, difficultyOf, levelFor, mixedDirection, pickByLevel, planTopic } from '../domain/coach';
 import { hasNegation } from '../domain/correct';
 import { matchesComprehension } from '../domain/lab/comprehension';
 import { isDue, ranked } from '../domain/lab/model';
 import { pick, seeded, type Rng } from '../domain/rng';
 import { retryDue, retryKey, type Retry } from '../domain/scheduler';
 import type { Direction, Exercise } from '../domain/types';
-import { skillKey } from './progress';
+import { dictationKey, skillKey } from './progress';
 import type { State } from './storage';
 
 export type TranslationSession = { mode: 'mix' } | { mode: 'topic'; topicId: string } | { mode: 'texts' } |
@@ -150,4 +150,32 @@ export function planPractice(state: State, session: TranslationSession, now: num
   const exercise = findFreshExercise(plan.topic, EMPTY_SEEN, seed, options)
     ?? findFreshExercise(plan.topic, EMPTY_SEEN, seed, { direction });
   return exercise ? { exercise, direction, purpose: promptSeen(exercise, direction, seen) ? 'repeat' : 'new' } : null;
+}
+
+/** Primero una que no salió y ya toca; si no, una nueva del largo que corresponde y de otro tema. */
+export function planDictation(state: State, seed: number, now: number, previousId?: string): { exercise: Exercise; level: number; review?: true } {
+  const level = dictationLevel(state.attempts);
+  const due = state.listening.filter((entry) => entry.dueAt <= now && entry.id !== previousId).sort((a, b) => a.dueAt - b.dueAt)[0];
+  if (due) {
+    const { id, topicId, patternId, en, pastRead } = due;
+    return { exercise: { id, topicId, patternId, kind: 'sentence', en: [en], es: [''], pastRead }, level, review: true };
+  }
+  const { min, max } = DICTATION_LEVELS[level];
+  const seen = new Set(state.seen.filter((key) => key.startsWith('dictation:')));
+  const recent = new Set(state.attempts.filter((entry) => entry.channel === 'dictation').slice(0, 4).map((entry) => entry.topicId));
+  const from = seed % TOPIC_IDS.length;
+  const rotated = [...TOPIC_IDS.slice(from), ...TOPIC_IDS.slice(0, from)];
+  const topics = [...rotated.filter((id) => !recent.has(id)), ...rotated.filter((id) => recent.has(id))];
+  const unheard = (exercise: Exercise) => !seen.has(dictationKey(exercise));
+  const fits = (exercise: Exercise) => {
+    const words = exercise.en[0].split(/\s+/).length;
+    return words >= min && words <= max;
+  };
+  for (const topic of topics) {
+    const exercise = findFreshExercise(topic, EMPTY_SEEN, seed, {
+      previousId, sampleLimit: 12, matches: (entry) => fits(entry) && unheard(entry),
+    });
+    if (exercise) return { exercise, level };
+  }
+  return { exercise: nextExercise(topics[0], EMPTY_SEEN, seed, undefined, { previousId }), level };
 }

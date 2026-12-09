@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { topicById } from '../content/topics';
 import { wordAnswers, WORDS, WORD_USAGE, type Word } from '../content/words';
+import { confusedWith } from '../domain/confusion';
 import { correct, type Correction } from '../domain/correct';
+import { exampleFor } from '../domain/examples';
 import { addFindings, vocabKey, type Finding } from '../domain/lab/model';
 import { seeded } from '../domain/rng';
 import { nextWord } from '../domain/scheduler';
@@ -41,6 +43,10 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
   const [result, setResult] = useState<Correction | null>(null);
   const [saving, setSaving] = useState(false);
   const attemptId = useRef<string | null>(null);
+  const [confused, setConfused] = useState<{ with: Word; answer: string } | null>(null);
+  const [comparing, setComparing] = useState(false);
+  // La palabra con la que te cruzaste vuelve un par de tarjetas después, para distinguirlas.
+  const contrast = useRef<{ word: Word; wait: number } | null>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -51,13 +57,20 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
   const stats = wordStats(state, chosenWords, direction, now);
   const answeredToday = stats.right + stats.close + stats.wrong;
   const usage = WORD_USAGE[word.en];
+  const example = usage ? { en: usage.example, es: usage.translation } : result ? exampleFor(word) : undefined;
 
   useEffect(() => {
     if (result) feedback.current?.focus();
   }, [result]);
 
   const show = (nextTheme: string, nextDirection = direction, previous?: string) => {
-    setWord(draw(nextTheme, nextDirection, state.words, previous));
+    if (!previous) contrast.current = null;
+    else if (contrast.current) contrast.current.wait -= 1;
+    const partner = contrast.current && contrast.current.wait <= 0 ? contrast.current.word : null;
+    if (partner) contrast.current = null;
+    setWord(partner ?? draw(nextTheme, nextDirection, state.words, previous));
+    setComparing(!!partner);
+    setConfused(null);
     setText('');
     setResult(null);
     attemptId.current = null;
@@ -69,6 +82,9 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
     attemptId.current = id;
     const r = correct(answer, wordAnswers(word, reverse), reverse ? 'es' : 'en');
     setResult(r);
+    const other = r.verdict === 'perfect' || r.verdict === 'good' ? undefined : confusedWith(answer, word, reverse);
+    setConfused(other ? { with: other, answer: answer.trim() } : null);
+    if (other && (theme === 'all' || other.topicId === theme)) contrast.current = { word: other, wait: 3 };
     setSaving(true);
     const outcome = r.verdict === 'perfect' ? 'right' : r.verdict === 'good' || r.verdict === 'close' ? 'close' : 'wrong';
     const at = Date.now();
@@ -124,7 +140,7 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
       </div>
 
       <section className="card prompt">
-        <p className="muted small">{card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {topicById(word.topicId).title}</p>
+        <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {topicById(word.topicId).title}</p>
         <h2 className="word" lang={reverse ? 'en' : 'es'}>{reverse ? word.en : word.es}</h2>
         {reverse && <Listen text={word.en} />}
       </section>
@@ -151,11 +167,14 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
         {result && (
           <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
             <RedPen correction={result} />
+            {confused && <div className="card"><p>{reverse
+              ? <>«{confused.answer}» corresponde a <b lang="en">{confused.with.en}</b>, no a <b lang="en">{word.en}</b>.</>
+              : <><b lang="en">{confused.with.en}</b> existe, pero es «{confused.with.es}».</>}</p></div>}
             <section className="card">
               <p className="model"><span lang="en">{word.en}</span> — {word.es}</p>
               {card && <p className="muted small">{returns(card.due - now)}</p>}
               {word.note && <ul className="tips"><li>{word.note}</li></ul>}
-              {usage && <div><p lang="en">{usage.example}</p><p className="muted small">{usage.translation}</p></div>}
+              {example && <div><p lang="en">{example.en}</p><p className="muted small">{example.es}</p></div>}
             </section>
             <Pronounce text={word.en} />
             <button type="submit" disabled={saving} className="primary">Siguiente</button>

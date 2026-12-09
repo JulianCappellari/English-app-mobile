@@ -2,7 +2,7 @@ import { topicById } from '../content/topics';
 import { decodeLab } from '../domain/lab/decode';
 import { emptyLab, type Lab } from '../domain/lab/model';
 import type { IssueType } from '../domain/correct';
-import type { Outcome, Retry, Skill, WordCard } from '../domain/scheduler';
+import type { Heard, Outcome, Retry, Skill, WordCard } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 
 export interface Mistake {
@@ -31,6 +31,8 @@ export interface Attempt {
   patternId?: string;
   /** Una réplica hecha dentro de un diálogo, no durante la práctica de frases. */
   conversation?: true;
+  /** Palabra que volvió al vencer tras un día o más: mide la memoria real. */
+  recall?: true;
   outcome: Outcome | 'unscored';
   guided: boolean;
   review: boolean;
@@ -50,6 +52,8 @@ export interface State {
   words: Record<string, WordCard>;
   mistakes: Mistake[];
   attempts: Attempt[];
+  /** Dictados por volver a escuchar. */
+  listening: Heard[];
   accepted: Record<string, string[]>;
   streak: { day: string; count: number };
   today: { day: string; count: number };
@@ -62,7 +66,7 @@ export const GOALS = [5, 10, 15, 25, 40];
 
 export const initialState = (): State => ({
   version: 1, direction: 'en-es', entryMode: 'keyboard', goal: 15, answered: 0, seen: [], skills: {}, directionSkills: {}, retries: [], words: {},
-  mistakes: [], attempts: [], accepted: {}, streak: { day: '', count: 0 }, today: { day: '', count: 0 },
+  mistakes: [], attempts: [], listening: [], accepted: {}, streak: { day: '', count: 0 }, today: { day: '', count: 0 },
   lab: emptyLab(),
 });
 
@@ -94,8 +98,12 @@ const isAttempt = (x: unknown): x is Attempt => isObject(x) && isString(x.id, 80
   (x.item === undefined || isString(x.item, 40)) &&
   (x.patternId === undefined || pattern(x.patternId, x.topicId)) &&
   (x.conversation === undefined || (x.conversation === true && x.channel === 'keyboard' && x.direction === 'es-en' && x.review === false)) &&
+  (x.recall === undefined || (x.recall === true && x.channel === 'word')) &&
   ['wrong', 'close', 'right', 'unscored'].some((outcome) => outcome === x.outcome) && typeof x.guided === 'boolean' &&
   typeof x.review === 'boolean' && focus(x.focus);
+const isHeard = (x: unknown): x is Heard => isObject(x) && isString(x.id, 40) && !!x.id && isTopic(x.topicId) &&
+  pattern(x.patternId, x.topicId) && isString(x.en, 600) && !!x.en && (x.pastRead === undefined || typeof x.pastRead === 'boolean') &&
+  count(x.stage) && x.stage <= 2 && timestamp(x.dueAt);
 const isAccepted = (x: unknown): x is string[] => Array.isArray(x) && x.every((value) => isString(value, 600) && !!value.trim());
 const isSeen = (x: unknown): x is string => isString(x, 36) && /^(?:(?:en-es|es-en|dictation):[a-z0-9]+:)?[a-z0-9]+$/.test(x);
 
@@ -111,7 +119,7 @@ function decode(raw: unknown, strict: boolean): State {
   const scalar = <T>(key: keyof State, valid: (value: unknown) => value is T, fallback: T): T => {
     const value = raw[key];
     if (valid(value)) return value;
-    if (value !== undefined || (key !== 'attempts' && key !== 'directionSkills' && key !== 'entryMode')) invalid(key);
+    if (value !== undefined || (key !== 'attempts' && key !== 'listening' && key !== 'directionSkills' && key !== 'entryMode')) invalid(key);
     return fallback;
   };
   const list = <T>(key: keyof State, valid: (value: unknown) => value is T): T[] => {
@@ -147,6 +155,7 @@ function decode(raw: unknown, strict: boolean): State {
     words: map('words', isWordCard, (id) => /^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.test(id) && id.length <= 140),
     attempts: list('attempts', isAttempt).slice(0, 250),
     mistakes: list('mistakes', isMistake).slice(0, 40),
+    listening: list('listening', isHeard).slice(-20),
     accepted: map('accepted', isAccepted, (id) => /^[a-z0-9]+:(?:es-en|en-es)$/.test(id)),
     streak: scalar('streak', isDay, base.streak),
     today: scalar('today', isDay, base.today),

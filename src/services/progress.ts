@@ -1,5 +1,5 @@
 import { promptKey, sourceFor } from '../domain/bank';
-import { discountAssisted, retryKey, reviewWord, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
+import { discountAssisted, recallPace, retryKey, reviewWord, updateHeard, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
 import { markPracticeHelp } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
 import { countAnswer, dayKey, type Attempt, type State } from './storage';
@@ -104,11 +104,13 @@ export function recordWord(state: State, cardId: string, attempt: Attempt): Part
   if (attempt.outcome === 'unscored' || state.attempts.some((saved) => saved.id === attempt.id)) return {};
   const previous = state.words[cardId];
   // Un acierto adelantado cuenta como práctica, pero aún no mide retención al vencer.
-  const card = attempt.outcome === 'right' && previous && previous.due > attempt.at ? previous : reviewWord(previous, attempt.outcome, attempt.at);
+  const card = attempt.outcome === 'right' && previous && previous.due > attempt.at ? previous
+    : reviewWord(previous, attempt.outcome, attempt.at, recallPace(state.attempts).pace);
+  const recall = previous && previous.reps > 0 && previous.due <= attempt.at ? true as const : undefined;
   return {
     ...countAnswer(state, new Date(attempt.at)),
     words: { ...state.words, [cardId]: card },
-    attempts: [attempt, ...state.attempts].slice(0, 250),
+    attempts: [recall ? { ...attempt, recall } : attempt, ...state.attempts].slice(0, 250),
   };
 }
 
@@ -138,6 +140,9 @@ export function recordDictation(state: State, exercise: Exercise, attempt: Attem
     ...countAnswer(state, new Date(attempt.at)),
     seen: state.seen.includes(key) ? state.seen : [...state.seen, key],
     attempts: [attempt, ...state.attempts].slice(0, 250),
+    listening: attempt.outcome === 'unscored' ? state.listening : updateHeard(state.listening, {
+      id: exercise.id, topicId: exercise.topicId, patternId: exercise.patternId, en: exercise.en[0], pastRead: exercise.pastRead,
+    }, attempt.outcome, attempt.at),
   };
 }
 

@@ -125,3 +125,31 @@ export function nextSteps({ dueErrors, dueDifficulties, dueWords, weakTopic, day
   }
   return steps.sort((a, b) => b.utility - a.utility);
 }
+
+/** En el dictado lo que más cuesta es retener la frase: el nivel es su largo en palabras. */
+export const DICTATION_LEVELS = [
+  { min: 1, max: 5, label: 'frases cortas' },
+  { min: 6, max: 7, label: 'frases medianas' },
+  { min: 8, max: 10, label: 'frases largas' },
+  { min: 11, max: Infinity, label: 'frases muy largas' },
+];
+
+/**
+ * Escalera adaptativa «dos aciertos suben, un error baja»: tiende a dejarte cerca del 70 % de aciertos.
+ * Un «casi» corta la racha sin bajar. El historial viene del más nuevo al más viejo.
+ */
+export function dictationLevel(history: readonly { channel: string; outcome: string; review?: boolean }[]): number {
+  let level = 1;
+  let streak = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const { channel, outcome, review } = history[i];
+    // Una frase ya escuchada no mide el nivel.
+    if (channel !== 'dictation' || review) continue;
+    streak = outcome === 'right' ? streak + 1 : 0;
+    if (streak === 2) {
+      level = Math.min(DICTATION_LEVELS.length - 1, level + 1);
+      streak = 0;
+    } else if (outcome === 'wrong') level = Math.max(0, level - 1);
+  }
+  return level;
+}

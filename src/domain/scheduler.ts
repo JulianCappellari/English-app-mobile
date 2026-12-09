@@ -87,12 +87,13 @@ export function updateRetries(queue: Retry[], target: Retry, outcome: Outcome, a
 }
 
 /** Repetición espaciada (variante de SM-2) para palabras sueltas. */
-export function reviewWord(card: WordCard | undefined, outcome: Outcome, now: number): WordCard {
+export function reviewWord(card: WordCard | undefined, outcome: Outcome, now: number, pace = 1): WordCard {
   const c = card ?? { ease: 2.5, interval: 0, reps: 0, due: 0 };
   if (outcome === 'wrong') return { ease: Math.max(1.3, c.ease - 0.2), interval: 0, reps: 0, due: now + 10 * 60_000 };
   if (outcome === 'close') return { ...c, ease: Math.max(1.3, c.ease - 0.1), due: now + 10 * 60_000 };
   const ease = Math.min(3, c.ease + 0.05);
-  const interval = c.reps === 0 ? 1 : c.reps === 1 ? 3 : Math.min(365, Math.round(c.interval * ease));
+  // El ritmo personal estira o acorta, pero un acierto nunca deja el plazo igual o menor.
+  const interval = c.reps === 0 ? 1 : Math.min(365, Math.max(c.interval + 1, Math.round((c.reps === 1 ? 3 : c.interval * ease) * pace)));
   return { ease, interval, reps: c.reps + 1, due: now + interval * DAY };
 }
 
@@ -104,4 +105,33 @@ export function nextWord<T extends { id: string }>(words: T[], cards: Record<str
   const fresh = pool.filter((w) => !cards[w.id]);
   if (fresh.length) return fresh[Math.floor(rng() * fresh.length)];
   return [...pool].sort((a, b) => cards[a.id].due - cards[b.id].due)[0];
+}
+
+/** Una frase de dictado que no salió: se guarda tal cual para volver a escucharla. */
+export interface Heard { id: string; topicId: string; patternId: string; en: string; pastRead?: boolean; stage: number; dueAt: number }
+
+/** Si falla vuelve a los pocos minutos; cada acierto al vencer la aleja y al tercero sale de la lista. */
+export function updateHeard(queue: Heard[], item: Omit<Heard, 'stage' | 'dueAt'>, outcome: Outcome, now: number): Heard[] {
+  const existing = queue.find((entry) => entry.en === item.en);
+  const others = queue.filter((entry) => entry.en !== item.en);
+  if (outcome !== 'right') return [...others, { ...item, stage: 0, dueAt: now + 3 * 60_000 }].slice(-20);
+  if (!existing || existing.dueAt > now) return queue;
+  const stage = existing.stage + 1;
+  return stage >= 3 ? others : [...others, { ...existing, stage, dueAt: now + (stage === 1 ? 1 : 4) * DAY }];
+}
+
+/** Repasos a tiempo necesarios antes de tocar los plazos. */
+export const ENOUGH_RECALLS = 15;
+
+/**
+ * Cuánto recordás de verdad: solo cuentan las palabras que volvieron al vencer, después de un día o más.
+ * Se busca recordar entre 8 y 9 de cada 10. Por debajo se acortan los plazos y muy por encima se alargan;
+ * la franja del medio no cambia nada, para que no oscile. El historial viene del más nuevo al más viejo.
+ */
+export function recallPace(history: readonly { recall?: true; outcome: string }[]) {
+  const tests = history.filter((entry) => entry.recall).slice(0, 40);
+  const right = tests.reduce((sum, entry) => sum + (entry.outcome === 'right' ? 1 : entry.outcome === 'close' ? 0.5 : 0), 0);
+  const rate = tests.length ? right / tests.length : 0;
+  const pace = tests.length < ENOUGH_RECALLS ? 1 : rate < 0.7 ? 0.7 : rate < 0.8 ? 0.85 : rate <= 0.92 ? 1 : rate <= 0.96 ? 1.15 : 1.3;
+  return { tests: tests.length, right: tests.filter((entry) => entry.outcome === 'right').length, pace };
 }

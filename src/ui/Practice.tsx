@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { situationById } from '../content/situations';
 import { topicById } from '../content/topics';
 import { sourceFor } from '../domain/bank';
+import { bringForward, confusedPairs } from '../domain/confusion';
 import { correct, hasNegation, type Correction, type IssueType } from '../domain/correct';
 import { consultedFindings } from '../domain/lab/analyze';
 import { bilingualPair } from '../domain/lab/comprehension';
@@ -114,6 +115,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   const [config] = useState(loadAi);
   const [marks, setMarks] = useState<Marks>({});
   const [findings, setFindings] = useState<Finding[]>([]);
+  const [confused, setConfused] = useState<ReturnType<typeof confusedPairs>>([]);
   const [consultationsSaved, setConsultationsSaved] = useState(false);
 
   const { exercise, direction } = turn;
@@ -170,7 +172,11 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       }),
     };
     setFindings(practiceFindings(event));
-    void update((latest) => ({ lab: recordPractice(latest.lab, event, turn.id, at), ...recordTranslation(latest, {
+    // Si cruzaste dos palabras de tu vocabulario, sus tarjetas vuelven antes.
+    const mixed = toEs ? [] : confusedPairs(tried.filter((entry) => reviewed?.verdict !== 'right' || entry.answer !== value.checked?.answer)
+      .flatMap((entry) => entry.correction.issues));
+    setConfused(mixed);
+    void update((latest) => ({ words: bringForward(latest.words, mixed, at), lab: recordPractice(latest.lab, event, turn.id, at), ...recordTranslation(latest, {
       exercise,
       answer,
       best: reviewed?.corrected || value.checked?.correction.best || accepted[0],
@@ -387,6 +393,12 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
         <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
           {result.personal ? <p className="card">Variante personal guardada para esta consigna. Intento sin nota.</p> :
             result.checked && !result.ai && <RedPen correction={result.checked.correction} />}
+          {confused.length > 0 && <div className="card">
+            <p className="muted small">No son lo mismo</p>
+            {confused.map(([used, wanted]) => <p key={used.en + wanted.en}>
+              <b lang="en">{wanted.en}</b>: {wanted.es} · <b lang="en">{used.en}</b>: {used.es}
+            </p>)}
+          </div>}
           {result.ai && (
             <section className="card">
               <h2 className={'verdict ' + (result.ai.verdict === 'right' ? 'perfect' : result.ai.verdict)}>
