@@ -3,7 +3,7 @@ import { conceptById } from '../content/lab-concepts';
 import { meanings } from '../content/words';
 import { analyzeAnswer, consultedFindings } from '../domain/lab/analyze';
 import { bilingualPair, comprehensionFindings, matchesComprehension } from '../domain/lab/comprehension';
-import { expandContractions } from '../domain/correct';
+import { answerReadings } from '../domain/correct';
 import { addFindings, hash, isDue, normalizeKey, recordReview, vocabKey, type Finding, type Lab } from '../domain/lab/model';
 import { knownMeaning } from '../domain/lab/tasks';
 import type { Direction, Exercise } from '../domain/types';
@@ -48,7 +48,7 @@ export function recordPractice(lab: Lab, event: PracticeEvent, stamp: string, no
     const match = conceptById(item.conceptId)?.match;
     const isTarget = event.direction === 'en-es'
       ? matchesComprehension(item.key, event.exercise.en[0])
-      : match && expandContractions(answer).some((reading) => match.test(reading));
+      : match && answerReadings(answer).some((reading) => match.test(reading));
     if (!isTarget) continue;
     next = recordReview(next, item.id, {
       id: `${stamp}:${item.id}`, activity: 'sentence', context: hash(event.direction === 'en-es' ? event.exercise.en[0] : event.exercise.es[0]),

@@ -47,9 +47,40 @@ const CONTRACTIONS: [RegExp, string][] = [
   [/\blet's\b/g, 'let us'],
 ];
 
-/** "'s" y "'d" son ambiguos: se generan todas las lecturas y gana la más parecida. */
-export function expandContractions(text: string): string[] {
-  let base = text.toLowerCase().replace(/[’‘]/g, "'");
+/** Contracciones escritas sin apóstrofe: "isnt", "dont", "im". Las que también son palabras reales ("its", "well") conservan además su lectura literal. */
+const SURE_BARE: Record<string, string> = {
+  isnt: "isn't", arent: "aren't", wasnt: "wasn't", werent: "weren't", dont: "don't", doesnt: "doesn't", didnt: "didn't", wont: "won't",
+  cant: "can't", couldnt: "couldn't", wouldnt: "wouldn't", shouldnt: "shouldn't", hasnt: "hasn't", havent: "haven't", hadnt: "hadn't",
+  mustnt: "mustn't", mightnt: "mightn't", neednt: "needn't", im: "i'm", ive: "i've", youre: "you're", youve: "you've", youll: "you'll",
+  youd: "you'd", theyre: "they're", theyve: "they've", theyll: "they'll", theyd: "they'd", weve: "we've", hed: "he'd", itd: "it'd",
+  thats: "that's", whats: "what's", theres: "there's", heres: "here's", wheres: "where's", whos: "who's", hows: "how's", thatll: "that'll",
+};
+const MAYBE_BARE: Record<string, string> = {
+  ill: "i'll", id: "i'd", its: "it's", were: "we're", well: "we'll", wed: "we'd", hell: "he'll", shell: "she'll", shed: "she'd", lets: "let's",
+};
+
+function restoreApostrophes(text: string): string[] {
+  let variants: string[][] = [[]];
+  for (const part of text.split(/(\s+)/)) {
+    const word = /^(\W*)([a-z]+)(\W*)$/.exec(part);
+    const sure = word && SURE_BARE[word[2]], maybe = word && MAYBE_BARE[word[2]];
+    if (sure) variants = variants.map((v) => [...v, word![1] + sure + word![3]]);
+    else if (maybe && variants.length <= 8) variants = variants.flatMap((v) => [[...v, part], [...v, word![1] + maybe + word![3]]]);
+    else variants = variants.map((v) => [...v, part]);
+  }
+  return variants.map((v) => v.join(''));
+}
+
+/** "'s" y "'d" son ambiguos: se generan todas las lecturas y gana la más parecida. Con `bare` también se aceptan contracciones sin apóstrofe. */
+export function expandContractions(text: string, bare = false): string[] {
+  const lower = text.toLowerCase().replace(/[’‘]/g, "'");
+  return [...new Set((bare ? restoreApostrophes(lower) : [lower]).flatMap(expandOne))];
+}
+/** Lecturas posibles de lo que escribió la persona (acepta "isnt" por "isn't"). */
+export const answerReadings = (text: string): string[] => expandContractions(text, true);
+
+function expandOne(lowered: string): string[] {
+  let base = lowered;
   for (const [re, to] of CONTRACTIONS) base = base.replace(re, to);
   let out = [base];
   const ambiguous: [RegExp, string[]][] = [
@@ -79,11 +110,22 @@ function comparisonText(text: string, lang: Lang): string {
   return text.replace(/^(yesterday|last (?:week|month|night|year)) (.+)$/, '$2 $1');
 }
 
-export function tokenize(text: string, lang: Lang): string[] {
-  return comparisonText(clean(text), lang).split(' ').filter(Boolean).map((t) => {
-    const number = (lang === 'en' ? NUMBERS_EN : NUMBERS_ES).indexOf(t);
-    return number >= 0 ? String(number) : Object.hasOwn(SYNONYMS[lang], t) ? SYNONYMS[lang][t] : t;
+/** "one" como pronombre ("the last one") no es el número 1. */
+const ONE_PRONOUN_AFTER = new Set(['this', 'that', 'the', 'which', 'another', 'other', 'last', 'next', 'first', 'second', 'third', 'previous', 'new', 'old', 'big', 'small', 'good', 'bad', 'better', 'best', 'same', 'right', 'wrong', 'red', 'blue', 'green', 'black', 'white', 'little', 'young', 'only', 'whole']);
+
+/** Cada palabra normalizada junto a cómo la escribió la persona (para mostrarla tal cual). */
+function tokenPairs(text: string, lang: Lang): { norm: string; shown: string }[] {
+  const raw = comparisonText(clean(text), lang).split(' ').filter(Boolean);
+  return raw.map((t, i) => {
+    const pronoun = lang === 'en' && t === 'one' && ONE_PRONOUN_AFTER.has(raw[i - 1]);
+    const number = pronoun ? -1 : (lang === 'en' ? NUMBERS_EN : NUMBERS_ES).indexOf(t);
+    const norm = number >= 0 ? String(number) : Object.hasOwn(SYNONYMS[lang], t) ? SYNONYMS[lang][t] : t;
+    return { norm, shown: t };
   });
+}
+
+export function tokenize(text: string, lang: Lang): string[] {
+  return tokenPairs(text, lang).map((pair) => pair.norm);
 }
 
 const stripAccents = (s: string) => s.normalize('NFD').replace(/[̀-̂̈]/g, '').normalize('NFC');
@@ -192,7 +234,7 @@ function inferredSubject(pronoun: string, reference: string[]): boolean {
   return !!forms?.length && forms.every((form) => form.person === PRONOUN_PERSON[pronoun]);
 }
 
-interface Op { cost: number; type: 'ok' | IssueType; got?: string; expected?: string }
+interface Op { cost: number; type: 'ok' | IssueType; got?: string; expected?: string; shownGot?: string; shownExpected?: string }
 
 function compareWord(got: string, expected: string, lang: Lang): Op {
   if (got === expected) return { cost: 0, type: 'ok', got, expected };
@@ -276,34 +318,37 @@ const FORM_NAMES = { es: 'el verbo', en: 'la forma del verbo' };
 
 function describe(op: Op, lang: Lang): Issue | null {
   const { type, got, expected } = op;
+  const shownGot = op.shownGot ?? got, shownExpected = op.shownExpected ?? expected;
   switch (type) {
     case 'ok': return null;
     case 'meaning': {
       const negation = [got, expected].some((word) => word && NEGATION[lang].has(word));
-      const change = got && expected ? `«${got}» debe ser «${expected}».` : got ? `Sobra «${got}».` : `Falta «${expected}».`;
+      const change = got && expected ? `«${shownGot}» debe ser «${shownExpected}».` : got ? `Sobra «${shownGot}».` : `Falta «${shownExpected}».`;
       return { type, got, expected, message: `${negation ? 'La negación cambia el sentido.' : 'Cambia un dato o el sentido de la frase.'} ${change}` };
     }
-    case 'tilde': return { type, got, expected, message: `Tilde: "${got}" se escribe "${expected}".` };
-    case 'typo': return { type, got, expected, message: `Error de tipeo: "${got}" → "${expected}".` };
+    case 'tilde': return { type, got, expected, message: `Tilde: "${shownGot}" se escribe "${shownExpected}".` };
+    case 'typo': return { type, got, expected, message: `Error de tipeo: "${shownGot}" → "${shownExpected}".` };
     case 'form': {
       // Sin información del verbo, la diferencia es la tilde que marca el pasado.
       const info = sameLemma(got!, expected!, lang);
       const detail = !info ? ' La tilde marca el pasado.' : info.got !== info.expected ? ` Usaste ${info.got} y acá va ${info.expected}.` : ' Revisá la persona o el número.';
-      return { type, got, expected, message: `Revisá ${FORM_NAMES[lang]}: "${got}" → "${expected}".${detail}` };
+      return { type, got, expected, message: `Revisá ${FORM_NAMES[lang]}: "${shownGot}" → "${shownExpected}".${detail}` };
     }
-    case 'word': return { type, got, expected, message: `"${got}" → "${expected}".` };
-    case 'missing': return { type, expected, message: `Te faltó "${expected}".` };
-    case 'extra': return { type, got, message: `Sobra "${got}".` };
+    case 'word': return { type, got, expected, message: `"${shownGot}" → "${shownExpected}".` };
+    case 'missing': return { type, expected, message: `Te faltó "${shownExpected}".` };
+    case 'extra': return { type, got, message: `Sobra "${shownGot}".` };
     default: return null;
   }
 }
 
 export function correct(answer: string, accepted: string[], lang: Lang, tip?: string, exactWording = false): Correction {
-  const versions = (text: string) => lang === 'en' && !exactWording ? expandContractions(text) : [text];
-  const words = (text: string) => exactWording ? clean(text).replace(/[’‘]/g, "'").split(' ').filter(Boolean) : tokenize(text, lang);
-  const readings = versions(answer);
+  const versions = (text: string, bare = false) => lang === 'en' && !exactWording ? expandContractions(text, bare) : [text];
+  const pairs = (text: string) => exactWording ? clean(text).replace(/[’‘]/g, "'").split(' ').filter(Boolean).map((t) => ({ norm: t, shown: t })) : tokenPairs(text, lang);
+  const words = (text: string) => pairs(text).map((pair) => pair.norm);
+  const readings = versions(answer, true);
   let bestOps: Op[] = [], bestRef = accepted[0], bestCost = Infinity;
   let bestAnswerWords: string[] = [], bestRefWords: string[] = [];
+  let bestShown = { got: new Map<string, string>(), expected: new Map<string, string>() };
   for (const reference of accepted) {
     for (const ref of versions(reference)) {
       const refTokens = words(ref);
@@ -314,11 +359,17 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
         if (cost < bestCost) {
           [bestOps, bestRef, bestCost] = [ops, reference, cost];
           [bestAnswerWords, bestRefWords] = [answerTokens, refTokens];
+          const table = (list: { norm: string; shown: string }[]) => list.reduce((map, pair) => map.has(pair.norm) ? map : map.set(pair.norm, pair.shown), new Map<string, string>());
+          bestShown = { got: table(pairs(reading)), expected: table(pairs(ref)) };
         }
       }
     }
   }
 
+  for (const op of bestOps) {
+    op.shownGot = op.got === undefined ? undefined : bestShown.got.get(op.got) ?? op.got;
+    op.shownExpected = op.expected === undefined ? undefined : bestShown.expected.get(op.expected) ?? op.expected;
+  }
   const issues = bestOps.map((op) => describe(op, lang)).filter((x): x is Issue => !!x);
   const given = bestOps.filter((o) => o.got).map((o) => o.got!).sort().join(' ');
   const wanted = bestOps.filter((o) => o.expected).map((o) => o.expected!).sort().join(' ');
@@ -338,9 +389,9 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
   if (tip && verdict !== 'perfect') advice.push(tip);
 
   const tokens: DiffToken[] = bestOps.filter((o) => o.got || o.expected).map((o) => ({
-    text: o.got ?? '___',
+    text: o.shownGot ?? '___',
     status: o.type === 'ok' ? 'ok' : o.type === 'tilde' || o.type === 'typo' ? 'minor' : 'bad',
-    expected: o.type === 'ok' ? undefined : o.expected,
+    expected: o.type === 'ok' ? undefined : o.shownExpected,
   }));
   return { verdict, score, tokens, best: bestRef, issues, advice };
 }

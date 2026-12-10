@@ -3,7 +3,7 @@ import { conceptById } from '../../content/lab-concepts';
 import { sheetFor } from '../../content/lab-words';
 import { WORDS } from '../../content/words';
 import { curatedFor, TOPIC_IDS } from '../bank';
-import { correct, expandContractions, type Correction } from '../correct';
+import { answerReadings, correct, expandContractions, type Correction } from '../correct';
 import { englishVariants } from '../variants';
 import { hash, normalizeKey, vocabKey, type Activity, type Difficulty, type Finding, type Generated } from './model';
 import { matchesComprehension } from './comprehension';
@@ -123,7 +123,7 @@ export function evaluate(task: Task, answer: string): Evaluation {
   if (whole || !task.keys.length || !answer.trim()) {
     return { outcome: whole ? 'right' : correction.verdict === 'close' ? 'close' : 'wrong', correction, targetOnly: false };
   }
-  const readings = expandContractions(answer).map((reading) => ` ${normalizeKey(reading)} `);
+  const readings = answerReadings(answer).map((reading) => ` ${normalizeKey(reading)} `);
   const hit = readings.some((reading) => task.keys.every((group) => group.some((part) => reading.includes(` ${normalizeKey(part)} `))));
   const negated = correction.issues.some((issue) => issue.type === 'meaning');
   if (!hit) return { outcome: 'wrong', correction, targetOnly: false };

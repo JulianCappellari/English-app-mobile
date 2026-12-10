@@ -322,3 +322,22 @@ describe('planificador', () => {
     expect(next[0].dueAt).toBe(100 + 3 * 86_400_000);
   });
 });
+
+describe('corrección: errores tontos', () => {
+  it('"one" pronombre no se vuelve el número 1', () => {
+    const result = correct('that pizza is better than previous', ['This pizza is better than the last one.'], 'en');
+    const text = JSON.stringify(result);
+    expect(text).not.toContain('«1»');
+    expect(result.tokens.some((t) => t.expected === '1')).toBe(false);
+    expect(correct('I have 1 apple', ['I have one apple.'], 'en').verdict).toBe('perfect');
+  });
+  it('acepta contracciones sin apóstrofe', () => {
+    for (const [answer, ref] of [['She isnt here', "She isn't here."], ['I dont know', "I don't know."], ['Im tired', "I'm tired."], ['They arent ready', 'They are not ready.'], ['Its raining', "It's raining."], ['I cant go', 'I cannot go.'], ['Were happy', "We're happy."]] as const) {
+      expect(correct(answer, [ref], 'en').verdict, answer).toBe('perfect');
+    }
+  });
+  it('muestra la palabra tal cual la escribió el modelo', () => {
+    const result = correct('my mom is here', ['My mum is here.', 'My mom is home.'], 'en');
+    expect(result.tokens.every((t) => t.expected !== 'mum')).toBe(true);
+  });
+});

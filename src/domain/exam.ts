@@ -1,6 +1,6 @@
 import { CHOICE, CLOZE, FORMATION, TRANSFORM } from '../content/exam';
 import { EXAM_PASSAGES } from '../content/exam-passages';
-import { expandContractions } from './correct';
+import { answerReadings, expandContractions } from './correct';
 import type { Rng } from './rng';
 import { hash } from './rng';
 
@@ -75,7 +75,7 @@ export interface Grade { marks: number; max: number; note?: string }
 export function grade(question: Question, answer: string): Grade {
   const max = maxMarks(question);
   if (!plain(answer)) return { marks: 0, max, note: 'Sin respuesta.' };
-  const given = readings(answer);
+  const given = answerReadings(answer).map(plain);
   if (question.part !== 4) {
     const right = question.answers.some((a) => readings(a).some((x) => given.includes(x)));
     return { marks: right ? 1 : 0, max };
