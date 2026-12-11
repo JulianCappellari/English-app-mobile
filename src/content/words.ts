@@ -1,13 +1,33 @@
+import type { PersonalEntry } from '../domain/personal-bank';
+import { TRANSLATION_WORDS } from './translation-review';
+
 export interface Word {
   id: string;
   topicId: string;
   en: string;
   es: string;
   note?: string;
+  personal?: PersonalEntry;
 }
 
 /** Formas adicionales y ejemplos revisados para entradas que se prestan a confusión. */
 export const WORD_USAGE: Record<string, { forms: string[]; example: string; translation: string }> = {
+  ...Object.fromEntries(TRANSLATION_WORDS.map(({ sheet }) => [sheet.en,
+    { forms: [], example: sheet.example[0], translation: sheet.example[1] }])),
+  know: { forms: ['to know'], example: 'I know her.', translation: 'La conozco.' },
+  meet: { forms: ['to meet'], example: 'I met her yesterday.', translation: 'La conocí ayer.' },
+  wear: { forms: ['to wear'], example: 'Wear a hat.', translation: 'Usá un sombrero.' },
+  carry: { forms: ['to carry'], example: 'Carry a box.', translation: 'Cargá una caja.' },
+  take: { forms: ['to take'], example: 'Take a bag to school.', translation: 'Llevá un bolso a la escuela.' },
+  bring: { forms: ['to bring'], example: 'Bring your computer.', translation: 'Traé tu computadora.' },
+  lose: { forms: ['to lose'], example: 'I lost my wallet.', translation: 'Perdí mi billetera.' },
+  miss: { forms: ['to miss'], example: 'I missed my flight.', translation: 'Perdí mi vuelo.' },
+  'put on': { forms: ['to put on'], example: 'Put on a jacket.', translation: 'Ponete una campera.' },
+  'take off': { forms: ['to take off'], example: 'Take off a coat.', translation: 'Quitate un abrigo.' },
+  'get on': { forms: ['to get on'], example: 'We got on the bus at the station.', translation: 'Subimos al colectivo en la estación.' },
+  'get off': { forms: ['to get off'], example: 'Get off at the next stop.', translation: 'Bajate en la próxima parada.' },
+  by: { forms: [], example: "I'll finish the project by Friday.", translation: 'Terminaré el proyecto a más tardar el viernes.' },
+  for: { forms: [], example: 'We waited for ten minutes.', translation: 'Esperamos durante diez minutos.' },
   receipt: { forms: ['a receipt', 'the receipt'], example: 'Keep the receipt, please.', translation: 'Guardá el recibo, por favor.' },
   basket: { forms: ['a basket', 'the basket'], example: 'I have a basket.', translation: 'Tengo una canasta.' },
   trolley: { forms: ['a trolley', 'the trolley', 'cart', 'a cart', 'shopping cart'], example: 'Do we need a trolley?', translation: '¿Necesitamos un carrito?' },
@@ -66,8 +86,8 @@ export const WORD_USAGE: Record<string, { forms: string[]; example: string; tran
   'as soon as': { forms: [], example: 'I will go as soon as I can.', translation: 'Voy a ir en cuanto pueda.' },
   'before': { forms: [], example: 'Wash your hands before lunch.', translation: 'Lavate las manos antes del almuerzo.' },
   'after': { forms: [], example: 'We walked after dinner.', translation: 'Caminamos después de la cena.' },
-  'until': { forms: ['till'], example: 'Wait until I come back.', translation: 'Esperá hasta que vuelva.' },
-  'during': { forms: [], example: 'I slept during the film.', translation: 'Dormí durante la película.' },
+  'until': { forms: ['till'], example: "I'll work until Friday.", translation: 'Trabajaré hasta el viernes.' },
+  'during': { forms: [], example: 'During the meeting.', translation: 'Durante la reunión.' },
   'meanwhile': { forms: ['in the meantime'], example: 'Meanwhile, I made dinner.', translation: 'Mientras tanto, hice la cena.' },
   'in order to': { forms: ['to', 'so as to'], example: 'I work in order to travel.', translation: 'Trabajo para viajar.' },
   'so that': { forms: ['so'], example: 'Speak slowly so that I can understand.', translation: 'Hablá despacio para que pueda entender.' },
@@ -87,7 +107,8 @@ export const WORD_USAGE: Record<string, { forms: string[]; example: string; tran
 };
 
 export const wordAnswers = (word: Word, toSpanish: boolean): string[] =>
-  toSpanish ? meanings(word.es) : [word.en, ...(WORD_USAGE[word.en]?.forms ?? [])];
+  word.personal ? (toSpanish ? word.personal.es : word.personal.en)
+    : toSpanish ? meanings(word.es) : [word.en, ...(WORD_USAGE[word.en]?.forms ?? [])];
 
 // inglés = español [= nota]
 const RAW: Record<string, string> = {
@@ -174,7 +195,12 @@ into = hacia adentro de
 out of = fuera de, hacia afuera de
 under = debajo de
 near = cerca de
-above = por encima de`,
+above = por encima de
+across = de un lado al otro de (cruzando) = Across the street.
+through = a través de, por dentro de = Through the tunnel.
+past = pasando de largo = Go past the cathedral.
+along = a lo largo de = Along the river.
+towards = hacia (en dirección a) = También toward.`,
   'v-weather': `
 spring = primavera
 summer = verano
@@ -306,11 +332,15 @@ unfortunately = lamentablemente`,
   'v-time': `
 when = cuando
 while = mientras
-as soon as = en cuanto, apenas
+as soon as = en cuanto, apenas = Con referencia al futuro, usá presente después de as soon as.
 before = antes de
 after = después de
-until = hasta que, hasta
-during = durante = Va con sustantivo.
+by = a más tardar, para (plazo), por (diferencia) = By Friday: a más tardar el viernes. By two minutes: por una diferencia de dos minutos.
+for = durante (una cantidad de tiempo), por (una duración) = For ten minutes.
+since = desde, desde que = Indica el inicio. I've been waiting since eight.
+until = hasta que, hasta = Marca hasta cuándo continúa algo.
+during = durante (un período o acontecimiento) = Va con sustantivo. During the meeting.
+soon = pronto, dentro de poco = Se escribe con dos o.
 meanwhile = mientras tanto`,
   'v-purpose': `
 in order to = para, con el fin de = Va con verbo base.
@@ -372,7 +402,8 @@ cathedral = catedral
 city walls = murallas
 statue = estatua = No confundir con "statute" (estatuto).
 ruins = ruinas
-town hall = municipalidad
+town hall = municipalidad, ayuntamiento = Se refiere al edificio municipal.
+erect = erigir, levantar (una estructura) = Erect a statue es una expresión formal.
 square = plaza
 hill = colina
 zoo = zoológico
@@ -392,12 +423,12 @@ stadium = estadio
 bakery = panadería
 neighbourhood = barrio`,
   'v-pairs1': `
-wear = usar, llevar puesto
-carry = cargar, llevar en la mano
+wear = usar, llevar puesto = Describe lo que tenés puesto. Put on indica que te lo ponés.
+carry = cargar, llevar en la mano = Describe que sostenés o transportás algo físicamente.
 win = ganar (un premio o partido)
 earn = ganar (sueldo)
-know = conocer, saber
-meet = conocer por primera vez
+know = conocer, saber = Know her indica que ya la conocés.
+meet = conocer por primera vez, encontrarse con alguien = En pasado es met.
 hope = esperar (deseo)
 wait = esperar (tiempo) = wait FOR alguien.
 watch = mirar (algo que se mueve)
@@ -405,10 +436,10 @@ look at = mirar (algo)
 look = parecer = look + adjetivo.
 look like = parecerse a = look like + sustantivo.`,
   'v-pairs2': `
-miss = perder (un transporte), extrañar
-lose = perder (un objeto o partido)
-bring = traer
-take = llevar
+miss = perder (un transporte o una oportunidad), extrañar = Usalo si no llegás a tiempo. Missed my flight.
+lose = perder (un objeto o partido) = En pasado es lost. Lost my wallet.
+bring = traer = Traslado hacia donde está o estará quien habla o escucha.
+take = llevar = Traslado desde el lugar de referencia hacia otro.
 look for = buscar
 find = encontrar
 say = decir = Sin persona directa.
@@ -428,8 +459,8 @@ turn up = subir (volumen)
 look up = buscar (información)
 fill in = completar (formulario)
 find out = averiguar
-put on = ponerse
-take off = sacarse
+put on = ponerse (una prenda) = Put it on.
+take off = sacarse, quitarse (una prenda), despegar = Take it off para ropa. The plane took off para un vuelo.
 look after = cuidar
 look forward to = esperar con ganas = Va seguido de -ing.
 work out = salir bien, entrenar
@@ -501,6 +532,8 @@ fall in love = enamorarse
 get married = casarse
 marry = casarse con = Sin preposición.
 have children = tener hijos
+couple = pareja (de personas) = A couple of days significa «un par de días».
+cousin = primo, prima = Se escribe con ou y una sola s.
 separate = separarse
 get divorced = divorciarse
 retire = jubilarse

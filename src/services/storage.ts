@@ -1,9 +1,10 @@
-import { topicById } from '../content/topics';
+import { TOPICS } from '../content/topics';
 import { decodeLab } from '../domain/lab/decode';
 import { emptyLab, type Lab } from '../domain/lab/model';
 import type { IssueType } from '../domain/correct';
 import type { Heard, Outcome, Retry, Skill, WordCard } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
+import { emptyBank, isPersonalId, readBank, type PersonalBank } from '../domain/personal-bank';
 
 export interface Mistake {
   id?: string;
@@ -33,6 +34,7 @@ export interface Attempt {
   conversation?: true;
   /** Palabra que volvió al vencer tras un día o más: mide la memoria real. */
   recall?: true;
+  wordId?: string;
   outcome: Outcome | 'unscored';
   guided: boolean;
   review: boolean;
@@ -59,6 +61,7 @@ export interface State {
   today: { day: string; count: number };
   /** «Mis dificultades». */
   lab: Lab;
+  bank: PersonalBank;
 }
 
 export const STORAGE_KEY = 'cuaderno.v1';
@@ -67,7 +70,7 @@ export const GOALS = [5, 10, 15, 25, 40];
 export const initialState = (): State => ({
   version: 1, direction: 'en-es', entryMode: 'keyboard', goal: 15, answered: 0, seen: [], skills: {}, directionSkills: {}, retries: [], words: {},
   mistakes: [], attempts: [], listening: [], accepted: {}, streak: { day: '', count: 0 }, today: { day: '', count: 0 },
-  lab: emptyLab(),
+  lab: emptyLab(), bank: emptyBank(),
 });
 
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -76,10 +79,13 @@ const nonnegative = (x: unknown): x is number => typeof x === 'number' && Number
 const count = (x: unknown): x is number => nonnegative(x) && Number.isSafeInteger(x);
 const timestamp = (x: unknown): x is number => count(x) && x <= 8.64e15;
 const isDirection = (x: unknown): x is Direction => x === 'es-en' || x === 'en-es';
-const isTopic = (x: unknown): boolean => isString(x, 40) && !!topicById(x);
+type KnownTopic = (value: unknown) => boolean;
 const focus = (x: unknown): boolean => x === undefined || ['meaning', 'tilde', 'typo', 'form', 'word', 'missing', 'extra', 'order'].some((type) => x === type);
-const pattern = (value: unknown, topic: unknown) =>
-  typeof value === 'string' && value.startsWith(String(topic) + '.') && /\.(?:\d{1,2}|curated|text)$/.test(value);
+const pattern = (value: unknown, topic: unknown) => {
+  const prefix = String(topic) + '.';
+  return typeof value === 'string' && value.startsWith(prefix) &&
+    (/^(?:\d{1,2}|curated|text)$/.test(value.slice(prefix.length)) || isPersonalId(value.slice(prefix.length)));
+};
 const optionalDirection = (x: unknown) => x === undefined || isDirection(x);
 const cue = (x: unknown) => x === undefined || x === 'negation';
 const lineId = (x: unknown) => x === undefined || (isString(x, 20) && /^[a-z0-9]+$/.test(x));
@@ -88,24 +94,28 @@ const isWordCard = (x: unknown): x is WordCard => isObject(x) && nonnegative(x.e
   count(x.interval) && count(x.reps) && timestamp(x.due);
 const isDay = (x: unknown): x is State['today'] => isObject(x) && typeof x.day === 'string' &&
   /^(?:\d{1,4}-(?:[1-9]|1[0-2])-(?:[1-9]|[12]\d|3[01]))?$/.test(x.day) && count(x.count);
-const isRetry = (x: unknown): x is Retry => isObject(x) && isTopic(x.topicId) && pattern(x.patternId, x.topicId) && count(x.after) &&
+const isRetry = (x: unknown, isTopic: KnownTopic): x is Retry => isObject(x) && isTopic(x.topicId) && pattern(x.patternId, x.topicId) && count(x.after) &&
   optionalDirection(x.direction) && focus(x.focus) && cue(x.cue) && lineId(x.line) && (x.dueAt === undefined || timestamp(x.dueAt)) && (x.stage === undefined || (count(x.stage) && x.stage <= 2));
-const isMistake = (x: unknown): x is Mistake => isObject(x) && timestamp(x.at) && isTopic(x.topicId) && isString(x.prompt, 1500) &&
+const isMistake = (x: unknown, isTopic: KnownTopic): x is Mistake => isObject(x) && timestamp(x.at) && isTopic(x.topicId) && isString(x.prompt, 1500) &&
   isString(x.answer, 1500) && isString(x.best, 1500) && (x.id === undefined || isString(x.id, 80)) &&
   (x.patternId === undefined || pattern(x.patternId, x.topicId)) && optionalDirection(x.direction) && focus(x.focus) && cue(x.cue) && lineId(x.line);
-const isAttempt = (x: unknown): x is Attempt => isObject(x) && isString(x.id, 80) && !!x.id && timestamp(x.at) &&
+const isAttempt = (x: unknown, isTopic: KnownTopic): x is Attempt => isObject(x) && isString(x.id, 80) && !!x.id && timestamp(x.at) &&
   isTopic(x.topicId) && isDirection(x.direction) && ['keyboard', 'hand', 'word', 'dictation', 'exam'].some((mode) => mode === x.channel) &&
   (x.item === undefined || isString(x.item, 40)) &&
   (x.patternId === undefined || pattern(x.patternId, x.topicId)) &&
   (x.conversation === undefined || (x.conversation === true && x.channel === 'keyboard' && x.direction === 'es-en' && x.review === false)) &&
   (x.recall === undefined || (x.recall === true && x.channel === 'word')) &&
+  (x.wordId === undefined || (x.channel === 'word' && isString(x.wordId, 140))) &&
   ['wrong', 'close', 'right', 'unscored'].some((outcome) => outcome === x.outcome) && typeof x.guided === 'boolean' &&
   typeof x.review === 'boolean' && focus(x.focus);
-const isHeard = (x: unknown): x is Heard => isObject(x) && isString(x.id, 40) && !!x.id && isTopic(x.topicId) &&
+const isHeard = (x: unknown, isTopic: KnownTopic): x is Heard => isObject(x) && isString(x.id, 40) && !!x.id && isTopic(x.topicId) &&
   pattern(x.patternId, x.topicId) && isString(x.en, 600) && !!x.en && (x.pastRead === undefined || typeof x.pastRead === 'boolean') &&
   count(x.stage) && x.stage <= 2 && timestamp(x.dueAt);
-const isAccepted = (x: unknown): x is string[] => Array.isArray(x) && x.every((value) => isString(value, 600) && !!value.trim());
-const isSeen = (x: unknown): x is string => isString(x, 36) && /^(?:(?:en-es|es-en|dictation):[a-z0-9]+:)?[a-z0-9]+$/.test(x);
+const isAccepted = (x: unknown): x is string[] => Array.isArray(x) && x.every((value) => isString(value, 1500) && !!value.trim());
+const isSeen = (x: unknown): x is string => typeof x === 'string' &&
+  ((x.length <= 36 && /^(?:(?:en-es|es-en|dictation):[a-z0-9]+:)?[a-z0-9]+$/.test(x)) ||
+  (/^(?:en-es|es-en):mi-/.test(x) && isPersonalId(x.slice(6))));
+const COURSE_TOPICS = new Set(TOPICS.map(({ id }) => id));
 
 function decode(raw: unknown, strict: boolean): State {
   const base = initialState();
@@ -116,6 +126,17 @@ function decode(raw: unknown, strict: boolean): State {
   const invalid = (key: keyof State) => {
     if (strict) throw new Error('Campo inválido: ' + key + '.');
   };
+  const parsed = raw.bank === undefined ? { bank: base.bank, errors: [] } : readBank(raw.bank);
+  if (parsed.errors.length) invalid('bank');
+  const personalTopics = new Set(parsed.bank.topics.map(({ id }) => id));
+  const isTopic: KnownTopic = (value) => typeof value === 'string' && (COURSE_TOPICS.has(value) || personalTopics.has(value));
+  for (const section of ['words', 'sentences', 'texts'] as const) {
+    parsed.bank[section] = parsed.bank[section].filter((entry) => {
+      if (isTopic(entry.topicId)) return true;
+      invalid('bank');
+      return false;
+    });
+  }
   const scalar = <T>(key: keyof State, valid: (value: unknown) => value is T, fallback: T): T => {
     const value = raw[key];
     if (valid(value)) return value;
@@ -151,16 +172,19 @@ function decode(raw: unknown, strict: boolean): State {
     seen: [...new Set(list('seen', isSeen))],
     skills: map('skills', isSkill, isTopic),
     directionSkills: map('directionSkills', isSkill, directionSkill),
-    retries: list('retries', isRetry),
-    words: map('words', isWordCard, (id) => /^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.test(id) && id.length <= 140),
-    attempts: list('attempts', isAttempt).slice(0, 250),
-    mistakes: list('mistakes', isMistake).slice(0, 40),
-    listening: list('listening', isHeard).slice(-20),
-    accepted: map('accepted', isAccepted, (id) => /^[a-z0-9]+:(?:es-en|en-es)$/.test(id)),
+    retries: list('retries', (value): value is Retry => isRetry(value, isTopic)),
+    words: map('words', isWordCard, (id) => (/^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.test(id) && id.length <= 140) ||
+      (/(?:^mi-).+:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6)))),
+    attempts: list('attempts', (value): value is Attempt => isAttempt(value, isTopic)).slice(0, 250),
+    mistakes: list('mistakes', (value): value is Mistake => isMistake(value, isTopic)).slice(0, 40),
+    listening: list('listening', (value): value is Heard => isHeard(value, isTopic)).slice(-20),
+    accepted: map('accepted', isAccepted, (id) => /^[a-z0-9]+:(?:es-en|en-es)$/.test(id) ||
+      (/:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6)))),
     streak: scalar('streak', isDay, base.streak),
     today: scalar('today', isDay, base.today),
     // Los respaldos anteriores no lo traen.
     lab: raw.lab === undefined ? base.lab : decodeLab(raw.lab, () => invalid('lab')),
+    bank: parsed.bank,
   };
 }
 

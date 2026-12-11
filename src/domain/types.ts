@@ -1,3 +1,5 @@
+import type { PersonalEntry } from './personal-bank';
+
 export type Lang = 'en' | 'es';
 export type Direction = 'en-es' | 'es-en';
 
@@ -16,11 +18,12 @@ export interface Exercise {
   line?: string;
   /** Aclaración de la consigna en español cuando admite más de una estructura. */
   hint?: string;
+  personal?: PersonalEntry;
 }
 
 export interface Topic {
   id: string;
   title: string;
-  group: 'Unidades' | 'Grammar Bank' | 'Gramática básica' | 'Conectores' | 'Vocabulario' | 'Viaje a Londres' | 'Situaciones';
+  group: 'Unidades' | 'Grammar Bank' | 'Gramática básica' | 'Conectores' | 'Vocabulario' | 'Viaje a Londres' | 'Situaciones' | 'Mis temas';
   rules: string[];
 }

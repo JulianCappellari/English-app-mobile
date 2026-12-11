@@ -1,26 +1,29 @@
 import { useEffect, useRef } from 'react';
 import { INTROS } from '../content/intros';
 import { situationById } from '../content/situations';
-import { topicById } from '../content/topics';
-import { WORDS } from '../content/words';
+import { catalogTopic, catalogWords } from '../domain/catalog';
 import { lineExercise, promptSeen } from '../domain/bank';
+import { BilingualExamples } from './BankNotes';
 import { Listen } from './parts';
 import { Icon } from './icons';
 import { useStore } from './store';
 
 /** Explicación y consejos antes de empezar a practicar un tema. */
-export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
+export function TopicIntro({ topicId, onStart, onTalk, onExit, onWords }: {
   topicId: string;
   onStart: () => void;
   onTalk: (dialogue: number) => void;
   onExit: () => void;
+  onWords?: (topicId: string) => void;
 }) {
   const situation = situationById(topicId);
-  const topic = topicById(topicId);
-  const intro = INTROS[topicId];
-  const words = WORDS.filter((word) => word.topicId === topicId);
-  const connectors = topic.group === 'Conectores';
   const { state } = useStore();
+  const topic = catalogTopic(state.bank, topicId);
+  const own = state.bank.topics.find((item) => item.id === topicId);
+  const intro = INTROS[topicId];
+  const words = catalogWords(state.bank).filter((word) => word.topicId === topicId);
+  const connectors = topic?.group === 'Conectores';
+  const hasExercises = !own || [...state.bank.sentences, ...state.bank.texts].some((item) => item.topicId === topicId);
   const seen = new Set(state.seen);
   // Hecha: ya contestaste todas tus réplicas de esa conversación.
   const done = situation?.dialogues.map((dialogue) => dialogue.lines.every((line) => !line.you || promptSeen(lineExercise(topicId, line), 'es-en', seen))) ?? [];
@@ -29,6 +32,9 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
     window.scrollTo(0, 0);
     heading.current?.focus();
   }, []);
+  if (!topic) return <main className="screen">
+    <h1>Tema no disponible</h1><button type="button" onClick={onExit}>Volver</button>
+  </main>;
 
   return (
     <main className={situation ? 'screen' : 'screen intro'}>
@@ -38,7 +44,7 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
       </header>
       <div className="title">
         <h1 ref={heading} tabIndex={-1}>{topic.title}</h1>
-        <p>{intro.about}</p>
+        <p>{own?.description ?? intro?.about}</p>
       </div>
 
       {situation && (
@@ -77,16 +83,16 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
         <ul className="notes">{topic.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
       </section>
 
-      <section className="card">
+      {intro && <section className="card">
         <h2>Consejos</h2>
         <ul className="notes">{intro.tips.map((tip) => <li key={tip}>{tip}</li>)}</ul>
         <p className="avoid">
           <span>Error típico: <s lang="en">{intro.avoid[0]}</s></span>
           <span>Mejor: <b lang="en">{intro.avoid[1]}</b></span>
         </p>
-      </section>
+      </section>}
 
-      <section className="card">
+      {intro && <section className="card">
         <h2>{situation ? 'Frases clave' : 'Ejemplos'}</h2>
         {intro.examples.map(([en, es]) => (
           <div key={en} className="example">
@@ -95,13 +101,16 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit }: {
             <Listen text={en} />
           </div>
         ))}
-      </section>
+      </section>}
+      {!!own?.examples.length && <section className="card"><h2>Ejemplos</h2><BilingualExamples examples={own.examples} /></section>}
+      {onWords && own && !!words.length && <button type="button" className="secondary" onClick={() => onWords(topicId)}>Practicar palabras del tema</button>}
 
-      {!situation && (
+      {!situation && hasExercises && (
         <div className="intro-start">
           <button type="button" className="primary" onClick={onStart}>Empezar a practicar</button>
         </div>
       )}
+      {own && !hasExercises && !words.length && <p className="card muted">Podés agregarle material en un próximo archivo de Mi banco.</p>}
     </main>
   );
 }

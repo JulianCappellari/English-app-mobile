@@ -1,4 +1,4 @@
-import { promptKey, sourceFor } from '../domain/bank';
+import { promptKey, promptProgressKeys, sourceFor } from '../domain/bank';
 import { discountAssisted, recallPace, retryKey, reviewWord, updateHeard, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
 import { markPracticeHelp } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
@@ -25,7 +25,7 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   const { at, direction, outcome, topicId, focus } = attempt;
   const counts = countAnswer(state, new Date(at));
   const skill = skillKey(topicId, direction);
-  const key = promptKey(exercise, direction);
+  const freshKeys = promptProgressKeys(exercise, direction).filter((key) => !state.seen.includes(key));
   const variantKey = `${exercise.id}:${direction}`;
   const performed: Attempt = {
     ...attempt, patternId: exercise.patternId,
@@ -33,12 +33,12 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   };
   const next: Partial<State> = {
     ...counts,
-    seen: state.seen.includes(key) ? state.seen : [...state.seen, key],
+    seen: freshKeys.length ? [...state.seen, ...freshKeys] : state.seen,
     attempts: [performed, ...state.attempts].slice(0, 250),
   };
   if (personalVariant) {
     const known = state.accepted[variantKey] ?? [];
-    const variant = answer.trim().slice(0, 600);
+    const variant = answer.trim().slice(0, 1500);
     if (!known.includes(variant)) next.accepted = { ...state.accepted, [variantKey]: [...known, variant].slice(-8) };
   }
   const feedback = outcome === 'unscored' ? selfRating : outcome;
@@ -110,18 +110,19 @@ export function recordWord(state: State, cardId: string, attempt: Attempt): Part
   return {
     ...countAnswer(state, new Date(attempt.at)),
     words: { ...state.words, [cardId]: card },
-    attempts: [recall ? { ...attempt, recall } : attempt, ...state.attempts].slice(0, 250),
+    attempts: [{ ...attempt, recall, wordId: cardId.slice(0, -6) }, ...state.attempts].slice(0, 250),
   };
 }
 
 /** Lo que muestran los contadores de palabras: lo de hoy cambia en cada respuesta; «afianzada» exige otro día. */
 export function wordStats(state: State, words: { id: string; topicId: string }[], direction: Direction, now: number) {
   const cards = words.flatMap((word) => state.words[`${word.id}:${direction}`] ?? []);
+  const ids = new Set(words.map((word) => word.id));
   const topics = new Set(words.map((word) => word.topicId));
   const day = dayKey(new Date(now));
   // El historial guarda los últimos 250 intentos, de sobra para un día.
   const today = state.attempts.filter((attempt) => attempt.channel === 'word' && attempt.direction === direction &&
-    topics.has(attempt.topicId) && dayKey(new Date(attempt.at)) === day);
+    (attempt.wordId ? ids.has(attempt.wordId) : topics.has(attempt.topicId)) && dayKey(new Date(attempt.at)) === day);
   return {
     seen: cards.length,
     learned: cards.filter((card) => card.reps >= 2).length,

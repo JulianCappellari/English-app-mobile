@@ -20,6 +20,8 @@ although no se combina con but; however va al principio, con coma.`),
 going to: intención, plan o predicción con evidencia.
 Present Continuous con valor de futuro: arreglo ya organizado.
 who (personas), which (cosas), where (lugares), whose (posesión), that.
+En who called, who representa a quien llamó. En who she called, she hizo la llamada y who representa a quien la recibió.
+Después de una relativa entre comas, el sujeto principal sigue siendo el mismo: My cousin, who lives nearby, works here.
 Relativo como objeto: se puede omitir. Nunca repitas el objeto.`),
   t('u4', 'Unidades', 'Present Perfect y some / any / no', `
 have/has + participio. Experiencias (ever, never), noticias (just), resultados (already, yet).
@@ -98,7 +100,9 @@ first, then, after that, next, finally, in the end, eventually.
 suddenly (de repente), luckily (por suerte), unfortunately (lamentablemente).`),
   t('v-time', 'Conectores', 'Conectores: tiempo', `
 when, while, as soon as, before, after, until, during, meanwhile.
-Después de when / as soon as / until no va will. during + sustantivo.`),
+Para hablar del futuro, usá presente después de when, as soon as y until.
+By Friday = a más tardar el viernes. Until Friday = hasta el viernes. By two minutes = por una diferencia de dos minutos.
+For ten minutes = durante diez minutos. Since eight = desde las ocho. During the meeting = durante la reunión.`),
   t('v-purpose', 'Conectores', 'Conectores: propósito y ejemplos', `
 in order to + verbo · so that + sujeto + can / could.
 for example, for instance, such as, like.`),
@@ -115,7 +119,7 @@ in fact, by the way, anyway, to sum up, all in all.`),
   t("v-possessive", "Gramática básica", "Posesivo 's (genitivo sajón)", "Un dueño: Tom's car, my sister's room.\nPlural con s: my parents' house (apóstrofo después).\nPlural irregular: the children's toys. Dos dueños de lo mismo: Ana and Tom's flat."),
   t("v-timeprep", "Gramática básica", "Preposiciones de tiempo: at, in, on", "at: horas, at night, at the weekend, at Christmas.\non: días y fechas: on Monday, on 5 May.\nin: meses, años, estaciones, in the morning; in two days = dentro de dos días."),
   t("v-placeprep", "Gramática básica", "Preposiciones de lugar y destino: at, in, to", "at: punto o actividad (at home, at work, at the door).\nin: dentro (in the kitchen, in London).\nto: hacia dónde (go to school). go home sin to; arrive at / in."),
-  t("v-where", "Gramática básica", "Ubicación y movimiento: behind, next to, into…", "behind (detrás), next to (al lado), in front of (delante), between (entre dos), opposite (enfrente).\ninto = hacia adentro · out of = hacia afuera.\nin front of es del mismo lado; opposite es cruzando."),
+  t("v-where", "Gramática básica", "Ubicación y movimiento: behind, next to, into…", "behind (detrás), next to (al lado), in front of (delante), between (entre dos), opposite (enfrente).\ninto = hacia adentro · out of = hacia afuera.\nin front of es del mismo lado; opposite es cruzando.\nAcross cruza de un lado al otro. Through atraviesa por dentro. Past pasa de largo. Along sigue un recorrido. Towards indica dirección."),
   t("v-weather", "Vocabulario", "Clima y estaciones del año", "El sujeto es it: It's sunny. It's raining.\nWhat's the weather like? = ¿Cómo está el clima?\nEstaciones con in: in summer, in winter."),
   t("v-leisure", "Vocabulario", "Actividades de ocio", "go + -ing: go swimming, go fishing, go shopping.\nplay + deporte o juego; play the + instrumento.\ndo + yoga, karate, exercise."),
   t("v-past", "Vocabulario", "Actividades y experiencias pasadas", "Past Simple: momento terminado (yesterday, last year, ago).\nPresent Perfect: experiencia sin fecha (ever, never).\nago va al final: two years ago."),

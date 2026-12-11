@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { TOPICS, topicById } from '../content/topics';
-import { WORDS } from '../content/words';
+import { catalogTopic, catalogTopics, catalogWords } from '../domain/catalog';
 import type { Step } from '../domain/coach';
 import { ENOUGH_RECALLS, recallPace, retention, type Skill } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
@@ -13,7 +12,7 @@ import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
 import { Icon } from './icons';
 
-const GROUPS = ['Unidades', 'Grammar Bank', 'Gramática básica', 'Conectores', 'Vocabulario', 'Viaje a Londres', 'Situaciones'] as const;
+const GROUPS = ['Unidades', 'Grammar Bank', 'Gramática básica', 'Conectores', 'Vocabulario', 'Viaje a Londres', 'Situaciones', 'Mis temas'] as const;
 const current = (s?: Skill) => retention(s, Date.now());
 
 function Meter({ value, label }: { value: number; label: string }) {
@@ -60,7 +59,8 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
   const streak = currentStreak(state);
   const { step: suggestion, weak, direction, wordDirection, dueErrors: due, dueInDirection, hasReview } =
     useMemo(() => studyAdvice(state, Math.max(clock, Date.now())), [clock, state]);
-  const olderReview = hasReview ? undefined : state.mistakes.map((mistake) => reviewForMistake(state, mistake)).find(canReview);
+  const olderReview = hasReview ? undefined : state.mistakes.map((mistake) => reviewForMistake(state, mistake))
+    .find((target) => canReview(target, state.bank));
   const follow = (step: Step) => {
     if (step.kind === 'words') openWords(wordDirection);
     else if (step.kind === 'errors') start({ mode: 'review', direction });
@@ -68,8 +68,9 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
     else if (step.kind === 'topic') start({ mode: 'topic', topicId: step.topicId });
     else start({ mode: 'conversation' });
   };
-  const found = query.trim() ? TOPICS.filter((t) => fold(`${t.title} ${t.group}`).includes(fold(query.trim()))) : null;
-  const topicRow = (t: (typeof TOPICS)[number]) => (
+  const catalog = catalogTopics(state.bank);
+  const found = query.trim() ? catalog.filter((t) => fold(`${t.title} ${t.group}`).includes(fold(query.trim()))) : null;
+  const topicRow = (t: (typeof catalog)[number]) => (
     <button key={t.id} type="button" className="row-link" onClick={() => start({ mode: 'topic', topicId: t.id })}>
       <span>{t.title}</span>
       <Icon name="chevron" size={18} />
@@ -141,12 +142,18 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
         </button>
       </div>
 
+      <button type="button" className="action" onClick={() => start({ mode: 'bank' })}>
+        <Icon name="words" size={26} />
+        <span>Mi banco<small>Importá palabras, frases, textos y temas</small></span>
+        <Icon name="chevron" size={18} />
+      </button>
+
       {!!weak.length && (
         <>
           <h2>Para pulir</h2>
-          {weak.map(({ id, value }) => (
+          {weak.map(({ id, title, value }) => (
             <button key={id} type="button" className="card link" onClick={() => start({ mode: 'topic', topicId: id })}>
-              <strong>{topicById(id).title}</strong>
+              <strong>{title}</strong>
               <Meter value={value} label="Dominio" />
             </button>
           ))}
@@ -165,7 +172,8 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
           {found.map(topicRow)}
         </div>
       ) : GROUPS.map((group) => {
-        const topics = TOPICS.filter((t) => t.group === group);
+        const topics = catalog.filter((t) => t.group === group);
+        if (!topics.length) return null;
         return (
           <details key={group} className="card group">
             <summary>{group}<span className="aside">{topics.length} temas</span></summary>
@@ -183,8 +191,10 @@ export function Progress({ start }: { start: (s: Session) => void }) {
   const reviewed = state.attempts.filter((attempt) => attempt.review && (attempt.channel === 'keyboard' || attempt.channel === 'hand') && !attempt.guided && attempt.outcome !== 'unscored');
   const recalled = reviewed.filter((attempt) => attempt.outcome === 'right').length;
   const dictations = state.attempts.filter((attempt) => attempt.channel === 'dictation');
+  const vocabulary = catalogWords(state.bank);
+  const catalog = catalogTopics(state.bank);
   const words = ([['es-en', 'Escribiendo en inglés'], ['en-es', 'Escribiendo en español']] as const)
-    .map(([id, label]) => ({ label, ...wordStats(state, WORDS, id, Date.now()) }))
+    .map(([id, label]) => ({ label, ...wordStats(state, vocabulary, id, Date.now()) }))
     .filter((entry) => entry.seen);
   const memory = recallPace(state.attempts);
   return (
@@ -197,7 +207,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
       {!!words.length && <section className="card">
         <h2>Palabras</h2>
         {words.map((entry) => <p key={entry.label}>
-          {entry.label}: {entry.seen} de {WORDS.length} vistas · {entry.weak} por reforzar · {entry.learned} afianzadas
+          {entry.label}: {entry.seen} de {vocabulary.length} vistas · {entry.weak} por reforzar · {entry.learned} afianzadas
         </p>)}
         <p className="muted small">{memory.tests < ENOUGH_RECALLS
           ? `Para ajustar los plazos a tu memoria hacen falta ${ENOUGH_RECALLS} repasos a tiempo. Van ${memory.tests}.`
@@ -218,7 +228,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
       {!state.mistakes.length && <p className="card muted">Todavía no hay errores de frases. Las palabras que erres aparecen en «Dificultades».</p>}
       {state.mistakes.slice(0, 8).map((m, index) => (
         <article key={m.id ?? `${m.at}-${index}`} className="card mistake">
-          <p className="muted small">{topicById(m.topicId).title}{m.focus ? ` · ${FOCUS_LABELS[m.focus]}` : ''}</p>
+          <p className="muted small">{catalogTopic(state.bank, m.topicId)?.title ?? m.topicId}{m.focus ? ` · ${FOCUS_LABELS[m.focus]}` : ''}</p>
           <p>{m.prompt}</p>
           {m.answer === '(a mano)' ? <p className="muted small">Escrita a mano</p> : <p className="wrote">{m.answer || '(vacío)'}</p>}
           <p className="model">{m.best}</p>
@@ -237,9 +247,10 @@ export function Progress({ start }: { start: (s: Session) => void }) {
         </select>
       </label>
       {GROUPS.map((group) => {
-        const topics = TOPICS.filter((t) => t.group === group).map((t) => ({
+        const topics = catalog.filter((t) => t.group === group).map((t) => ({
           ...t, skill: direction === 'all' ? state.skills[t.id] : state.directionSkills[skillKey(t.id, direction)],
         }));
+        if (!topics.length) return null;
         const practised = topics.filter((t) => t.skill).length;
         return (
           <details key={group} className="card group">
@@ -265,7 +276,7 @@ export function Settings() {
   const [config, setConfig] = useState(loadAi);
   const [message, setMessage] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
-  const [backup, setBackup] = useState<State | null>(null);
+  const [backup, setBackup] = useState<{ state: State; includesBank: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [offlineReady, setOfflineReady] = useState(() => !!navigator.serviceWorker?.controller);
   const importVersion = useRef(0);
@@ -298,19 +309,20 @@ export function Settings() {
     setConfirmReset(false);
     try {
       if (file.size > 10_000_000) throw new Error('size');
-      const parsed = parseBackup(JSON.parse(await file.text()));
+      const raw: unknown = JSON.parse(await file.text());
+      const parsed = parseBackup(raw);
       if (version !== importVersion.current) return;
-      setBackup(parsed);
+      setBackup({ state: parsed, includesBank: typeof raw === 'object' && raw !== null && Object.hasOwn(raw, 'bank') });
       setMessage('');
     } catch {
       if (version === importVersion.current) setMessage('Ese archivo no es un respaldo válido.');
     }
   }
 
-  async function replaceProgress(next: State, success: string) {
+  async function replaceProgress(next: (latest: State) => State, success: string) {
     setSaving(true);
     try {
-      if (await update(() => next, true)) {
+      if (await update(next, true)) {
         setBackup(null);
         setConfirmReset(false);
         setMessage(success);
@@ -398,9 +410,12 @@ export function Settings() {
           }} />
         </label>
         {backup && <div className="card">
-          <p>Este respaldo tiene {backup.answered} respuestas. Restaurarlo reemplaza el progreso actual.</p>
+          <p>Este respaldo tiene {backup.state.answered} respuestas. Restaurarlo reemplaza el progreso actual.</p>
+          {backup.includesBank && <p>También reemplaza el material de Mi banco.</p>}
           <div className="row">
-            <button type="button" className="secondary" disabled={saving} onClick={() => void replaceProgress(backup, 'Respaldo restaurado.')}>Confirmar restauración</button>
+            <button type="button" className="secondary" disabled={saving}
+              onClick={() => void replaceProgress((latest) => backup.includesBank ? backup.state : { ...backup.state, bank: latest.bank },
+                'Respaldo restaurado.')}>Confirmar restauración</button>
             <button type="button" className="secondary" disabled={saving} onClick={() => setBackup(null)}>Cancelar</button>
           </div>
         </div>}
@@ -408,7 +423,8 @@ export function Settings() {
           ? <button type="button" className="danger" disabled={saving || !!backup} onClick={() => setConfirmReset(true)}>Borrar mi progreso</button>
           : (
             <div className="row">
-              <button type="button" className="danger" disabled={saving} onClick={() => void replaceProgress(initialState(), 'Progreso borrado.')}>Sí, borrar todo</button>
+              <button type="button" className="danger" disabled={saving}
+                onClick={() => void replaceProgress((latest) => ({ ...initialState(), bank: latest.bank }), 'Progreso borrado.')}>Sí, borrar mi progreso</button>
               <button type="button" className="secondary" disabled={saving} onClick={() => setConfirmReset(false)}>Cancelar</button>
             </div>
           )}

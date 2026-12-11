@@ -8,6 +8,8 @@ export const CATEGORIES = {
   pronouns: 'Pronombres', order: 'Orden de palabras', conditionals: 'Condicionales', meaning: 'Sentido y datos', spelling: 'Ortografía',
 } as const;
 export type Category = keyof typeof CATEGORIES;
+export const REVIEW_PRIORITY_LABELS = { high: 'Alta', medium: 'Media', low: 'Baja' } as const;
+export type ReviewPriority = keyof typeof REVIEW_PRIORITY_LABELS;
 
 /** Cuánto pesa cada categoría al priorizar: un tipeo aislado no compite con una estructura. */
 const WEIGHT: Partial<Record<Category, number>> = { spelling: 0.35, meaning: 0.6, vocabulary: 1.3, phrasal: 1.4, order: 1.2 };
@@ -66,6 +68,7 @@ export interface Difficulty {
   category: Category;
   type: 'grammar' | 'vocabulary' | 'spelling';
   conceptId?: string;
+  reviewPriority?: ReviewPriority;
   title: string;
   meaning: string;
   note: string;
@@ -80,7 +83,7 @@ export interface Difficulty {
 
 /** Ejemplo escrito por la IA, ya validado, para practicar algo sin ejercicios propios. */
 export interface Generated { id: string; key: string; es: string; en: string[]; at: number }
-export interface Lab { items: Difficulty[]; generated: Generated[]; seeded: boolean }
+export interface Lab { items: Difficulty[]; generated: Generated[]; seeded: boolean; seededTranslationReview?: true }
 export const emptyLab = (): Lab => ({ items: [], generated: [], seeded: false });
 
 export interface Finding {
@@ -88,6 +91,7 @@ export interface Finding {
   category: Category;
   type: Difficulty['type'];
   conceptId?: string;
+  reviewPriority?: ReviewPriority;
   title: string;
   meaning?: string;
   note?: string;
@@ -135,6 +139,7 @@ export function addFindings(lab: Lab, findings: Finding[], stamp: string, now: n
       const nature = finding.nature ?? (finding.occurrence.confidence === 'low' ? 'pending' : 'confirmed');
       items.push({
         id: hash(finding.key + '|' + now), key: finding.key, category: finding.category, type: finding.type, conceptId: finding.conceptId,
+        ...(finding.reviewPriority ? { reviewPriority: finding.reviewPriority } : {}),
         title: finding.title.slice(0, 200), meaning: (finding.meaning ?? '').slice(0, 400), note: (finding.note ?? '').slice(0, 600),
         nature, favorite: false, paused: false, createdAt: now,
         occurrences: [{ ...finding.occurrence, id, at: now }], reviews: [], srs: newSrs(nature === 'pending' ? 'detected' : 'new', now),
@@ -321,7 +326,8 @@ export function priority(item: Difficulty, all: Difficulty[], now: number): numb
     + (1 - retention(item, now))
     + Math.min(related * 0.1, 0.8)
     + (item.srs.state === 'relapsed' ? 2 : 0)
-    + (item.favorite ? 0.5 : 0);
+    + (item.favorite ? 0.5 : 0)
+    + (item.reviewPriority === 'high' ? 2 : item.reviewPriority === 'medium' ? 0.5 : 0);
   const weight = WEIGHT[item.category] ?? 2;
   return score * weight * (item.srs.state === 'mastered' ? 0.15 : item.nature === 'naturalness' ? 0.4 : 1);
 }
@@ -378,7 +384,7 @@ const SIZE: Record<SessionMode, number> = { quick: 6, full: 15, smart: 10, vocab
 
 export function sessionItems(lab: Lab, mode: SessionMode, now: number): Difficulty[] {
   let pool = lab.items.filter((item) => !item.paused && item.nature !== 'pending');
-  if (mode === 'vocabulary') pool = pool.filter((item) => item.type === 'vocabulary');
+  if (mode === 'vocabulary') pool = pool.filter((item) => item.type !== 'grammar');
   if (mode === 'understanding') pool = pool.filter((item) => item.key.startsWith('understand:'));
   if (mode === 'grammar' || mode === 'paragraph') pool = pool.filter((item) => !item.key.startsWith('understand:') &&
     (item.type === 'grammar' || (mode === 'paragraph' && item.type === 'vocabulary')));

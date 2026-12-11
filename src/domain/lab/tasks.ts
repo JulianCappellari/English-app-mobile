@@ -20,6 +20,7 @@ export interface Task {
   /** Partes que demuestran la estructura: cada grupo admite alternativas. */
   keys: string[][];
   original?: boolean;
+  spelling?: string;
 }
 
 type Line = Omit<Task, 'itemId'>;
@@ -67,27 +68,30 @@ export function tasksFor(item: Difficulty, generated: Generated[] = []): Line[] 
   }
   const concept = conceptById(item.conceptId);
   const sheet = sheetFor(item.title);
+  const wordTarget = item.type === 'vocabulary' && !concept;
   const own = [concept?.practice, sheet?.practice].flatMap((practice) => practice ? parsePractice(practice) : []);
   const extra: Line[] = generated.filter((entry) => entry.key === item.key).map((entry) => ({
-    activity: 'sentence', context: entry.id, prompt: entry.es, accepted: englishVariants('', entry.en), lang: 'en', keys: item.type === 'vocabulary' ? [[expand(item.title)]] : [],
+    activity: 'sentence', context: entry.id, prompt: entry.es, accepted: englishVariants('', entry.en), lang: 'en', keys: wordTarget ? [[expand(item.title)]] : [],
   }));
   const target = normalizeKey(item.title);
-  const pattern = concept?.match ?? (item.type === 'vocabulary' && !sheet && target.length > 2 ? new RegExp(`\\b${target.replace(/[^\p{L}\p{N}' ]/gu, '')}\\b`, 'iu') : undefined);
+  const pattern = concept?.match ?? (wordTarget && !sheet && target.length > 2 ? new RegExp(`\\b${target.replace(/[^\p{L}\p{N}' ]/gu, '')}\\b`, 'iu') : undefined);
   const fromBank: Line[] = pattern ? bankSentences().filter((entry) => pattern.test(entry.en[0])).slice(0, 40).map((entry) => ({
     activity: 'sentence', context: hash(entry.es), prompt: entry.es, accepted: entry.en, lang: 'en', keys: concept ? [] : [[expand(item.title)]],
   })) : [];
-  const context: Line[] = item.type !== 'vocabulary' ? [] : original
+  const context: Line[] = !wordTarget ? [] : original
     .filter((pair) => contains(pair.en, item.title)).map((pair) => ({
       activity: 'sentence', context: hash(pair.es), prompt: pair.es, accepted: [pair.en], lang: 'en', keys: [[expand(item.title)]], original: true,
     }));
   const gloss = item.meaning.trim() || knownMeaning(item.title);
-  const word: Line[] = item.type === 'grammar' || !gloss ? [] : [
+  const word: Line[] = concept || item.type === 'grammar' || !gloss ? [] : [
     { activity: 'recall', context: 'recall', prompt: gloss, accepted: [item.title], lang: 'en', keys: [[expand(item.title)]] },
     { activity: 'recognize', context: 'recognize', prompt: item.title, accepted: gloss.split(/\s*[,/;]\s*/).filter(Boolean), lang: 'es', keys: [] },
   ];
   const used = new Set(original.map((pair) => normalizeKey(pair.es)));
   const fresh = [...own, ...extra, ...fromBank].filter((line) => !used.has(normalizeKey(line.prompt)));
-  const unique = new Map([...fresh, ...word].map((line) => [line.lang + ':' + normalizeKey(line.prompt), line]));
+  const options = [...fresh, ...word].filter((line) => item.type !== 'spelling' || line.lang === 'en');
+  const unique = new Map(options.map((line) => [line.lang + ':' + normalizeKey(line.prompt),
+    item.type === 'spelling' ? { ...line, spelling: item.title } : line]));
   return unique.size ? [...unique.values()] : context;
 }
 
@@ -98,7 +102,7 @@ export function nextTask(item: Difficulty, generated: Generated[] = []): Task | 
   const last = new Map<string, number>();
   for (const review of item.reviews) if (!last.has(review.context)) last.set(review.context, review.at);
   // Palabra nueva: primero recordarla suelta, después usarla.
-  const first = item.type === 'vocabulary' && !item.reviews.length ? lines.find((line) => line.activity === 'recall') : undefined;
+  const first = item.type !== 'grammar' && !item.reviews.length ? lines.find((line) => line.activity === 'recall') : undefined;
   const sentences = lines.filter((line) => line.activity === 'sentence');
   const afterSentence = item.reviews[0]?.activity === 'sentence';
   const pool = afterSentence && lines.some((line) => line.activity !== 'sentence') && item.reviews.length % 3 === 2
@@ -119,6 +123,10 @@ export interface Evaluation {
 
 export function evaluate(task: Task, answer: string): Evaluation {
   const correction = correct(answer, task.accepted, task.lang);
+  if (task.spelling && !contains(answer, task.spelling)) {
+    const verdict = correction.verdict === 'wrong' ? 'wrong' : 'close';
+    return { outcome: verdict, correction: { ...correction, verdict }, targetOnly: false };
+  }
   const whole = correction.verdict === 'perfect' || correction.verdict === 'good';
   if (whole || !task.keys.length || !answer.trim()) {
     return { outcome: whole ? 'right' : correction.verdict === 'close' ? 'close' : 'wrong', correction, targetOnly: false };

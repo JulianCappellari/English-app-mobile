@@ -4,7 +4,7 @@ import { seedLab } from '../../content/lab-seed';
 import { sheetFor } from '../../content/lab-words';
 import {
   CATEGORIES, confirmItem, countKind, deleteItem, editItem, isDue, isRecurrent, KIND_LABELS, normalizeKey, ranked, recommendation, removeOccurrence,
-  SESSION_LABELS, STATE_LABELS, summary, voidReview, wrongReviews, type Category, type Difficulty, type SessionMode,
+  REVIEW_PRIORITY_LABELS, SESSION_LABELS, STATE_LABELS, summary, voidReview, wrongReviews, type Category, type Difficulty, type SessionMode,
 } from '../../domain/lab/model';
 import { includesVocabulary, tasksFor } from '../../domain/lab/tasks';
 import { explainError, generateExamples } from '../../services/ai';
@@ -29,8 +29,8 @@ export function LabScreen({ start }: { start: (session: Session) => void }) {
   const item = state.lab.items.find((entry) => entry.id === open);
 
   useEffect(() => {
-    if (!state.lab.seeded) void update((latest) => ({ lab: seedLab(latest.lab, Date.now()) }));
-  }, [state.lab.seeded, update]);
+    if (!state.lab.seeded || !state.lab.seededTranslationReview) void update((latest) => ({ lab: seedLab(latest.lab, Date.now()) }));
+  }, [state.lab.seeded, state.lab.seededTranslationReview, update]);
 
   if (item) return <Detail item={item} start={start} onBack={() => { setOpen(null); window.scrollTo(0, 0); }} />;
   return (
@@ -171,6 +171,7 @@ function Bank({ type, open, start }: { type: 'vocabulary' | 'grammar' | 'all'; o
                 {item.nature === 'naturalness' && <span className="tag">Más natural</span>}
                 {countKind(item, 'error') > 0 && <span className="tag error">Me equivoqué</span>}
                 {countKind(item, 'consulted') > 0 && <span className="tag consulted">No lo sabía</span>}
+                {item.reviewPriority && <span className="tag">Prioridad {REVIEW_PRIORITY_LABELS[item.reviewPriority].toLowerCase()}</span>}
                 <span className="tag">{STATE_LABELS[item.srs.state]}</span>
               </span>
             </button>
@@ -211,7 +212,7 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
     setMessage('');
     try {
       const found = await generateExamples(config, {
-        title: item.title, meaning: item.meaning || concept?.rule || '', required: item.type === 'vocabulary' && !sheet ? item.title : undefined,
+        title: item.title, meaning: item.meaning || concept?.rule || '', required: item.type === 'vocabulary' && !sheet && !concept ? item.title : undefined,
       }, tasks.map((task) => task.prompt), controller.signal);
       if (controller.signal.aborted) return;
       const at = Date.now();
@@ -238,6 +239,7 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
         <h1 ref={heading} tabIndex={-1}>{item.title}</h1>
         {item.meaning && <p>{item.meaning}</p>}
         <p className="muted small">{item.key.startsWith('understand:') ? 'Comprensión · inglés → español' : 'Práctica de inglés'}</p>
+        {item.reviewPriority && <p className="muted small">Prioridad {REVIEW_PRIORITY_LABELS[item.reviewPriority].toLowerCase()}</p>}
         <p className="muted small">{STATE_LABELS[item.srs.state]} · próximo repaso: {nextReview(item, now)} · desde el {day(item.createdAt)}</p>
         {item.nature === 'pending' && <>
           <p>Se detectó con poca certeza. ¿Es realmente una dificultad tuya?</p>
@@ -343,7 +345,7 @@ function AddPracticeExample({ item }: { item: Difficulty }) {
     const en = english.trim();
     const es = spanish.trim();
     if (!en || !es || saving) return;
-    if (item.type === 'vocabulary' && !includesVocabulary(en, item.title)) {
+    if (item.type === 'vocabulary' && !item.conceptId && !includesVocabulary(en, item.title)) {
       setStatus(`Usá «${item.title}» en la frase en inglés.`);
       return;
     }

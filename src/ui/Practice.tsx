@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { situationById } from '../content/situations';
-import { topicById } from '../content/topics';
+import { catalogTopic } from '../domain/catalog';
 import { sourceFor } from '../domain/bank';
 import { bringForward, confusedPairs } from '../domain/confusion';
 import { correct, hasNegation, type Correction, type IssueType } from '../domain/correct';
@@ -8,6 +8,7 @@ import { consultedFindings } from '../domain/lab/analyze';
 import { bilingualPair } from '../domain/lab/comprehension';
 import { addFindings, type Finding, type SessionMode } from '../domain/lab/model';
 import type { Outcome } from '../domain/scheduler';
+import type { Direction } from '../domain/types';
 import { explainError, review, transcribe, type AiReview } from '../services/ai';
 import { practiceFindings, recordPractice, type PracticeEvent } from '../services/lab';
 import { markTranslationAssisted, newAttemptId, recordTranslation } from '../services/progress';
@@ -15,13 +16,15 @@ import { planPractice, type PlannedTurn, type TranslationSession } from '../serv
 import { dayKey, loadAi, type State } from '../services/storage';
 import { AddDifficulty, Marker, markedFragments, SavedFindings, type Marks } from './lab/shared';
 import { Handwriting, Listen, Pronounce, RedPen, type HandwritingHandle } from './parts';
+import { BankNotes } from './BankNotes';
 import { useStore } from './store';
 import { TopicIntro } from './TopicIntro';
 import { Conversation } from './Conversation';
 import { Icon } from './icons';
 
 export type Session = TranslationSession | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'conversation' } |
-  { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'import' };
+  { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'import' } | { mode: 'bank' } |
+  { mode: 'word-session'; theme: string; direction?: Direction };
 type Turn = PlannedTurn & { id: string };
 
 const PURPOSE = { new: 'Frase nueva', review: 'Repaso de un error', repeat: 'Repaso del banco', difficulty: 'De tus dificultades' };
@@ -61,7 +64,7 @@ interface Result {
   selfRating?: Outcome;
 }
 
-export function Practice({ session, onExit }: { session: TranslationSession; onExit: () => void }) {
+export function Practice({ session, onExit, onWords }: { session: TranslationSession; onExit: () => void; onWords?: (topicId: string) => void }) {
   const { state, update } = useStore();
   const [turn, setTurn] = useState<Turn | null>(() => session.mode === 'topic' ? null : draw(state, session));
   const [mode, setMode] = useState(state.entryMode);
@@ -71,7 +74,8 @@ export function Practice({ session, onExit }: { session: TranslationSession; onE
     return <Conversation topicId={session.topicId} index={talk} onExit={() => setTalk(null)} />;
   }
   if (intro && session.mode === 'topic') {
-    return <TopicIntro topicId={session.topicId} onExit={onExit} onTalk={setTalk} onStart={() => { setTurn(draw(state, session)); setIntro(false); window.scrollTo(0, 0); }} />;
+    return <TopicIntro topicId={session.topicId} onExit={onExit} onTalk={setTalk} onWords={onWords}
+      onStart={() => { setTurn(draw(state, session)); setIntro(false); window.scrollTo(0, 0); }} />;
   }
   if (!turn) {
     return <main className="screen">
@@ -124,7 +128,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   const source = sourceFor(exercise, direction);
   const accepted = toEs ? exercise.es : exercise.en;
   const personal = state.accepted[exercise.id + ':' + direction] ?? [];
-  const topic = topicById(exercise.topicId);
+  const topic = catalogTopic(state.bank, exercise.topicId);
   const english = exercise.en[0];
   const textMode = mode === 'keyboard' || transcribed || manualText;
 
@@ -252,7 +256,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
         setNotice(read.uncertain || !read.transcription.trim() ? 'Hay texto dudoso. Revisá y completá la transcripción antes de corregir.' : 'Confirmá lo que leyó la IA. Podés editar la transcripción antes de corregir.');
       } else {
         const response = await review(config, {
-          direction, topic: topic.title, source, reference: accepted[0], answer: currentAnswer,
+          direction, topic: topic?.title ?? 'Mi banco', source, reference: accepted[0], answer: currentAnswer,
         }, controller.signal);
         if (controller.signal.aborted) return;
         finish({
@@ -286,7 +290,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
     <main className="screen">
       <header className="bar">
         <button type="button" className="icon" onClick={() => { request.current?.abort(); onExit(); }} aria-label="Salir de la práctica"><Icon name="close" /></button>
-        <span className="topic">{topic.title}</span>
+        <span className="topic">{topic?.title ?? 'Práctica'}</span>
         <span className="count" aria-label={'Respuestas de hoy: ' + today + ' de ' + state.goal}>{today}/{state.goal}</span>
       </header>
       <div className="goalbar" aria-hidden="true"><span style={{ width: Math.min(today / state.goal, 1) * 100 + '%' }} /></div>
@@ -419,13 +423,15 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
               <p className="muted small">También podés usar la estructura de este ejercicio: <b lang="en">{accepted[0]}</b></p>
             )}
             {!result.personal && !!result.checked?.correction.advice.length && <ul className="tips">{result.checked.correction.advice.map((tip) => <li key={tip}>{tip}</li>)}</ul>}
-            <details>
+            {!!topic?.rules.length && <details>
               <summary>Reglas del tema</summary>
               <ul className="notes">{topic.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
-            </details>
+            </details>}
           </section>
 
-          <Pronounce text={english} pastRead={exercise.pastRead} />
+          {exercise.personal && <BankNotes notes={exercise.personal} direction={direction}
+            answer={!result.personal && result.outcome !== 'right' ? result.checked?.answer : undefined} />}
+          <Pronounce text={english} pastRead={exercise.pastRead} guide={exercise.personal?.pronunciation} />
 
           {result.manual && !result.outcome && (
             <div className="grade" role="group" aria-label="Autoevaluación">

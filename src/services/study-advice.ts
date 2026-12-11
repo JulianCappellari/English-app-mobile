@@ -1,26 +1,25 @@
-import { topicById } from '../content/topics';
-import { WORDS } from '../content/words';
+import { catalogTopics, catalogWords } from '../domain/catalog';
 import { ENOUGH, nextSteps } from '../domain/coach';
 import { isDue } from '../domain/lab/model';
 import { tasksFor } from '../domain/lab/tasks';
 import { retention, retryDue } from '../domain/scheduler';
-import { TOPIC_IDS } from '../domain/bank';
 import { canReview, skillForDirection } from './practice-plan';
 import type { Direction } from '../domain/types';
 import type { State } from './storage';
 
 export function studyAdvice(state: State, now: number) {
   const direction = state.direction === 'mixed' ? undefined : state.direction;
-  const weak = TOPIC_IDS.flatMap((id) => {
+  const weak = catalogTopics(state.bank).flatMap(({ id, title }) => {
     const skill = direction ? skillForDirection(state, id, direction) : state.skills[id];
     const value = retention(skill, now);
-    return skill && skill.seen >= ENOUGH && value < 0.65 ? [{ id, value }] : [];
+    return skill && skill.seen >= ENOUGH && value < 0.65 ? [{ id, title, value }] : [];
   }).sort((a, b) => a.value - b.value).slice(0, 3);
   const weakest = weak[0];
-  const reviews = state.retries.filter(canReview);
+  const reviews = state.retries.filter((target) => canReview(target, state.bank));
   const due = reviews.filter((target) => retryDue(target, state.answered, now));
   const dueInDirection = due.filter((target) => !direction || !target.direction || target.direction === direction).length;
-  const wordCount = (way: Direction) => WORDS.filter(({ id }) => (state.words[`${id}:${way}`]?.due ?? Infinity) <= now).length;
+  const words = catalogWords(state.bank);
+  const wordCount = (way: Direction) => words.filter(({ id }) => (state.words[`${id}:${way}`]?.due ?? Infinity) <= now).length;
   const enToEs = wordCount('en-es');
   const esToEn = wordCount('es-en');
   const wordDirection = enToEs === esToEn ? direction ?? 'es-en' : enToEs > esToEn ? 'en-es' : 'es-en';
@@ -29,7 +28,7 @@ export function studyAdvice(state: State, now: number) {
     dueErrors: dueInDirection,
     dueDifficulties: state.lab.items.filter((item) => isDue(item, now) && tasksFor(item, state.lab.generated).length).length,
     dueWords: wordDirection === 'en-es' ? enToEs : esToEn,
-    weakTopic: weakest && { id: weakest.id, title: topicById(weakest.id).title, percent: Math.round(weakest.value * 100) },
+    weakTopic: weakest && { id: weakest.id, title: weakest.title, percent: Math.round(weakest.value * 100) },
     daysSinceTalk: lastTalk && Math.max(0, Math.floor((now - lastTalk.at) / 86_400_000)),
     answered: state.answered,
   })[0];

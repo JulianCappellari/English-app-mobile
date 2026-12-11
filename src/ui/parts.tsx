@@ -21,15 +21,15 @@ export function Listen({ text, hideTranscript = false }: { text: string; hideTra
   );
 }
 
-export function Pronounce({ text, pastRead }: { text: string; pastRead?: boolean }) {
-  const result = pronounce(text, pastRead);
+export function Pronounce({ text, pastRead, guide }: { text: string; pastRead?: boolean; guide?: string }) {
+  const result = guide ? undefined : pronounce(text, pastRead);
   return (
     <section className="card sound" aria-label="Cómo suena">
       <h3>Cómo suena</h3>
-      <p className="natural">{result.natural}</p>
+      <p className="natural">{guide ?? result?.natural}</p>
       <p className="muted small">Dicho de corrido. La tilde marca dónde va la fuerza.</p>
       <Listen text={text} />
-      <details>
+      {result && <details>
         <summary>Palabra por palabra</summary>
         <ul className="pairs">
           {result.slow.map((p, i) => (
@@ -40,7 +40,7 @@ export function Pronounce({ text, pastRead }: { text: string; pastRead?: boolean
           ))}
         </ul>
         {result.slow.some((p) => !p.known) && <p className="muted small">* aproximado</p>}
-      </details>
+      </details>}
       <VoicePractice key={text} />
     </section>
   );

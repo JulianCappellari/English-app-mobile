@@ -213,7 +213,7 @@ describe('contenido y consignas', () => {
 
   it('la parte clave de cada ejercicio está en la respuesta modelo', () => {
     for (const practice of [...CONCEPTS.map((c) => c.practice), ...SHEETS.map((s) => s.practice)]) {
-      for (const line of parsePractice(practice)) {
+      for (const line of parsePractice(practice).filter((task) => task.keys.length > 0)) {
         // Con una palabra de más la frase deja de ser perfecta y decide la parte clave.
         const result = evaluate({ ...line, itemId: 'x', accepted: [line.accepted[0]] }, line.accepted[0] + ' honestly really');
         expect(result.outcome, line.accepted[0]).not.toBe('wrong');

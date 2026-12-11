@@ -1,4 +1,5 @@
 // Fichas de las expresiones consultadas. Práctica: mismo formato que las estructuras.
+import { TRANSLATION_WORDS } from './translation-review';
 
 export interface WordSheet {
   en: string;
@@ -98,6 +99,7 @@ Nunca estuve en Japón. — Yo tampoco.|I have never been to Japan. Neither have
   { en: 'lend it', es: 'prestarlo', note: 'lend = prestar (doy); borrow = pedir prestado (recibo). Pasado: lent.', uses: ['lend it to me', 'lend someone money'], example: ['My grandfather lent it to her.', 'Mi abuelo se la prestó.'],
     practice: `Mi amigo me la prestó sin problemas.|My friend lent it to me without any problem.~My friend lent it to me with no problem.|lent it to me/lent me
 ¿Se lo prestás a Julia?|Will you lend it to Julia?~Can you lend it to Julia?|lend it to julia` },
+  ...TRANSLATION_WORDS.map(({ sheet }) => sheet),
 ];
 
 export const sheetFor = (title: string) => SHEETS.find((sheet) => sheet.en.toLowerCase() === title.toLowerCase());

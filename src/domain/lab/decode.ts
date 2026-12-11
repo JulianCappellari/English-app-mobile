@@ -1,5 +1,5 @@
 // Lo guardado o importado se valida campo por campo antes de usarse.
-import { CATEGORIES, MAX_ITEMS, type Difficulty, type Generated, type Lab, type Occurrence, type ReviewEvent, type Srs } from './model';
+import { CATEGORIES, MAX_ITEMS, REVIEW_PRIORITY_LABELS, type Difficulty, type Generated, type Lab, type Occurrence, type ReviewEvent, type Srs } from './model';
 
 type Obj = Record<string, unknown>;
 const object = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -21,6 +21,7 @@ const isReview = (x: unknown): x is ReviewEvent => object(x) && text(x.id, 80) &
 const isItem = (x: unknown): x is Difficulty => object(x) && text(x.id, 80) && !!x.id && text(x.key, 240) && !!x.key &&
   typeof x.category === 'string' && Object.hasOwn(CATEGORIES, x.category) && one(x.type, ['grammar', 'vocabulary', 'spelling']) &&
   (x.conceptId === undefined || text(x.conceptId, 60)) && text(x.title, 200) && text(x.meaning, 400) && text(x.note, 600) &&
+  (x.reviewPriority === undefined || (typeof x.reviewPriority === 'string' && Object.hasOwn(REVIEW_PRIORITY_LABELS, x.reviewPriority))) &&
   one(x.nature, ['confirmed', 'pending', 'naturalness']) && flag(x.favorite) && flag(x.paused) && count(x.createdAt) && isSrs(x.srs) &&
   Array.isArray(x.occurrences) && x.occurrences.length <= 12 && x.occurrences.every(isOccurrence) &&
   Array.isArray(x.reviews) && x.reviews.length <= 20 && x.reviews.every(isReview);
@@ -32,6 +33,7 @@ export function decodeLab(raw: unknown, invalid: () => void): Lab {
     invalid();
     return { items: [], generated: [], seeded: false };
   }
+  if (raw.seededTranslationReview !== undefined && raw.seededTranslationReview !== true) invalid();
   const keep = <T>(list: unknown[], valid: (value: unknown) => value is T): T[] => list.filter((value): value is T => {
     if (valid(value)) return true;
     invalid();
@@ -39,5 +41,6 @@ export function decodeLab(raw: unknown, invalid: () => void): Lab {
   });
   const seen = new Set<string>();
   const items = keep(raw.items, isItem).filter((item) => !seen.has(item.key) && !!seen.add(item.key));
-  return { items: items.slice(0, MAX_ITEMS), generated: keep(raw.generated, isGenerated).slice(-300), seeded: raw.seeded };
+  return { items: items.slice(0, MAX_ITEMS), generated: keep(raw.generated, isGenerated).slice(-300), seeded: raw.seeded,
+    ...(raw.seededTranslationReview === true ? { seededTranslationReview: true } : {}) };
 }

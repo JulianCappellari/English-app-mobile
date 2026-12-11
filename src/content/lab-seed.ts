@@ -4,6 +4,7 @@
 import { addFindings, normalizeKey, vocabKey, type Category, type Finding, type Lab, type Nature, type OccurrenceKind } from '../domain/lab/model';
 import { conceptById } from './lab-concepts';
 import { sheetFor } from './lab-words';
+import { EXISTING_REVIEW, TRANSLATION_LESSONS, TRANSLATION_WORDS } from './translation-review';
 
 const SENTENCES = {
   office: 'Me llamo Ana y trabajo en una oficina en Buenos Aires.',
@@ -146,6 +147,43 @@ export function seedFindings(): Finding[] {
   return [...consulted, ...errors];
 }
 
-/** Se carga una sola vez; lo que borres no vuelve. */
-export const seedLab = (lab: Lab, now: number): Lab =>
-  lab.seeded ? lab : { ...addFindings(lab, seedFindings(), 'seed-mudanza', now), seeded: true };
+export function translationReviewFindings(): Finding[] {
+  const origin = 'Notas de traducción: verbos, movimiento y tiempo';
+  const grammar = [
+    ...TRANSLATION_LESSONS.map(({ concept, priority }) => ({ id: concept.id, priority })),
+    ...EXISTING_REVIEW,
+  ].map(({ id, priority }): Finding => {
+    const concept = conceptById(id)!;
+    return {
+      key: 'g:' + id, type: concept.category === 'confusables' ? 'vocabulary' : 'grammar',
+      category: concept.category, conceptId: id, title: concept.title, reviewPriority: priority,
+      occurrence: { kind: 'suggestion', origin, fragment: concept.title, correction: concept.rule,
+        sentence: concept.examples[0][1], confidence: 'high' },
+    };
+  });
+  const words = TRANSLATION_WORDS.map(({ sheet, priority }): Finding => {
+    const spelling = priority === 'low';
+    return {
+      key: spelling ? 'w:spelling:' + normalizeKey(sheet.en) : vocabKey(sheet.en),
+      type: spelling ? 'spelling' : 'vocabulary', category: spelling ? 'spelling' : 'vocabulary',
+      title: sheet.en, meaning: sheet.es, reviewPriority: priority,
+      occurrence: { kind: 'suggestion', origin, fragment: sheet.en, correction: sheet.note, sentence: sheet.example[1], confidence: 'high' },
+    };
+  });
+  return [...grammar, ...words];
+}
+
+/** Cada tanda inicial se carga una vez, incluso al actualizar un cuaderno anterior. */
+export function seedLab(lab: Lab, now: number): Lab {
+  const base: Lab = lab.seeded ? lab : { ...addFindings(lab, seedFindings(), 'seed-mudanza', now), seeded: true };
+  if (base.seededTranslationReview) return base;
+  const suggestions = translationReviewFindings();
+  const byKey = new Map(suggestions.map((finding) => [finding.key, finding]));
+  const existing = new Set(base.items.map((item) => item.key));
+  const items = base.items.map((item) => {
+    const reviewPriority = byKey.get(item.key)?.reviewPriority;
+    return reviewPriority && !item.reviewPriority ? { ...item, reviewPriority } : item;
+  });
+  const newSuggestions = suggestions.filter((finding) => !existing.has(finding.key));
+  return { ...addFindings({ ...base, items }, newSuggestions, 'seed-translation-review', now), seededTranslationReview: true };
+}

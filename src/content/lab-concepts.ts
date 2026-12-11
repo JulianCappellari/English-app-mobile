@@ -2,6 +2,7 @@
 // Práctica: "español | inglés ~ otra válida | parte clave/alternativa ; otra parte clave"
 // La parte clave se compara con las contracciones desarrolladas ("do not", "i have").
 import type { Category } from '../domain/lab/model';
+import { reviewExamples, reviewPractice, TRANSLATION_LESSONS } from './translation-review';
 
 export interface Concept {
   id: string;
@@ -172,12 +173,14 @@ Me pidió que no llegara tarde.|He asked me not to be late.~He asked me not to a
   {
     id: 'relative-pronouns', category: 'relatives', title: 'who / which / that / whose',
     rule: 'who: personas · which: cosas · that: cualquiera de las dos · whose: «cuyo». Nunca what, y sin repetir el sujeto.',
-    why: 'El relativo ya es el sujeto: «my aunt, who is…», no «who she is».',
+    why: 'Si el relativo hace de sujeto, no repitas el pronombre: «my aunt, who is…». Después de cerrar la relativa tampoco repitas «she» si el sujeto principal ya es «my aunt».',
     think: 'Si podés decir «la cual» o «el cual», no es what.',
     other: '«what» significa «lo que»: I know what you want. Detrás de un sustantivo nunca va.',
-    examples: [['A friend whose brother works here.', 'Un amigo cuyo hermano trabaja acá.'], ['The restaurant that is opposite the square.', 'El restaurante que está frente a la plaza.']],
+    examples: [...reviewExamples('relative-pronouns'),
+      ['A friend whose brother works here.', 'Un amigo cuyo hermano trabaja acá.'], ['The restaurant that is opposite the square.', 'El restaurante que está frente a la plaza.']],
     match: /\b(who|which|that|whose|where) (is|was|has|have|had|works|lives)\b|\bwhose\b/i,
-    practice: `Conocí a una chica cuyo padre es piloto.|I met a girl whose father is a pilot.|whose father
+    practice: `${reviewPractice('relative-pronouns')}
+Conocí a una chica cuyo padre es piloto.|I met a girl whose father is a pilot.|whose father
 Mi vecino, que es muy amable, me ayudó.|My neighbour, who is very kind, helped me.|who is
 Ese es el celular que quiero comprar.|That is the phone that I want to buy.~That is the phone I want to buy.~That is the phone which I want to buy.|phone
 La empresa que desarrolla la app está en Córdoba.|The company that develops the app is in Córdoba.~The company which develops the app is in Córdoba.|that develops/which develops
@@ -348,13 +351,15 @@ Una avispa me picó.|A wasp stung me.|stung`,
   },
   {
     id: 'tenses', category: 'tenses', title: 'Elegir y mantener el tiempo verbal',
-    rule: 'Historia en pasado: todos los verbos en pasado. Ahora mismo: am/is/are + -ing. Rutina: presente simple.',
-    why: 'Cambiar de tiempo en medio del relato cambia cuándo pasó.',
-    think: 'Mirá la marca de tiempo (ayer, siempre, esta semana) y mantené ese tiempo hasta que cambie.',
+    rule: 'En un relato, Past Continuous (was/were + -ing) muestra la acción en curso. Past Simple cuenta un hecho terminado o un evento que interrumpe.',
+    why: '«Estaba caminando» describe el fondo. «Sonó el celular» cuenta el hecho que ocurrió entonces.',
+    think: '¿La acción ya estaba pasando o sucedió en ese momento? Para el presente, distinguí también rutina de acción en curso.',
     other: 'Subrayá los verbos de tu texto y comprobá que cuenten desde el mismo momento.',
-    examples: [['We washed the dishes and then we swept.', 'Lavamos los platos y después barrimos.'], ["He's also moving.", 'También se está mudando.'], ['I woke up early.', 'Me desperté temprano.']],
+    examples: [...reviewExamples('tenses'), ['We washed the dishes and then we swept.', 'Lavamos los platos y después barrimos.'],
+      ["He's also moving.", 'También se está mudando.'], ['I woke up early.', 'Me desperté temprano.']],
     match: /\b(am|is|are|was|were) \w+ing\b/i,
-    practice: `Primero lavamos los platos y después barrimos.|First we washed the dishes and then we swept.~We washed the dishes first and then we swept.|washed ; swept
+    practice: `${reviewPractice('tenses')}
+Primero lavamos los platos y después barrimos.|First we washed the dishes and then we swept.~We washed the dishes first and then we swept.|washed ; swept
 Esta semana estoy trabajando desde casa.|This week I am working from home.~I am working from home this week.|am working
 Mientras cenábamos, sonó el timbre.|While we were having dinner, the doorbell rang.|were having ; rang
 Normalmente me acuesto tarde.|I usually go to bed late.~Normally I go to bed late.|go to bed
@@ -404,6 +409,7 @@ La azul es de ellos.|The blue one is theirs.|is theirs
 Olvidé su cumpleaños (de él).|I forgot his birthday.|his birthday
 Su casa (de ella) es más grande que la nuestra.|Her house is bigger than ours.|her house ; than ours`,
   },
+  ...TRANSLATION_LESSONS.map(({ concept }) => concept),
 ];
 
 export const conceptById = (id: string | undefined) => CONCEPTS.find((concept) => concept.id === id);

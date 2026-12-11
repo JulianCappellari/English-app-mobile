@@ -1,5 +1,6 @@
 import { CURATED, TEXTS } from '../content/curated';
 import { FOCUSED_SENTENCES, FOCUSED_TEXTS } from '../content/focused-practice';
+import { REVIEW_CURATED } from '../content/translation-review';
 import { TOPICS } from '../content/topics';
 import { situationById } from '../content/situations';
 import { UNIT_PATTERNS } from './generator/units';
@@ -9,6 +10,7 @@ import { CONNECTOR_PATTERNS } from './generator/connectors';
 import { BASIC_PATTERNS } from './generator/basics';
 import { SITUATION_PATTERNS } from './generator/situational';
 import type { Pattern } from './generator/helpers';
+import type { PersonalBank, PersonalEntry } from './personal-bank';
 import { enumerate, hash, pick, seeded, type Rng } from './rng';
 import type { Direction, Exercise } from './types';
 import { englishVariants, spanishVariants } from './variants';
@@ -23,14 +25,36 @@ const make = (topicId: string, patternId: string, kind: Exercise['kind'], en: st
   return { id: hash(english[0]), topicId, patternId, kind, en: english, es: kind === 'text' ? [...new Set(es)] : spanishVariants(es), tip, pastRead, hint };
 };
 
+export function personalExercise(entry: PersonalEntry, kind: Exercise['kind']): Exercise {
+  return { id: entry.id, topicId: entry.topicId, patternId: `${entry.topicId}.${entry.id}`,
+    kind, en: entry.en, es: entry.es, personal: entry };
+}
+
+export function personalExercises(bank: PersonalBank): Exercise[] {
+  return [...bank.sentences.map((entry) => personalExercise(entry, 'sentence')), ...bank.texts.map((entry) => personalExercise(entry, 'text'))];
+}
+
+export function personalExerciseFor(bank: PersonalBank, topicId: string, patternId: string): Exercise | undefined {
+  const id = patternId.slice(topicId.length + 1);
+  if (patternId !== `${topicId}.${id}` || !id.startsWith('mi-')) return undefined;
+  const sentence = bank.sentences.find((entry) => entry.id === id && entry.topicId === topicId);
+  if (sentence) return personalExercise(sentence, 'sentence');
+  const text = bank.texts.find((entry) => entry.id === id && entry.topicId === topicId);
+  return text ? personalExercise(text, 'text') : undefined;
+}
+
 export const curatedFor = (topicId: string): Exercise[] =>
-  [CURATED[topicId], FOCUSED_SENTENCES[topicId]].filter(Boolean).join('\n').trim().split('\n').filter(Boolean).map((line) => {
+  [CURATED[topicId], FOCUSED_SENTENCES[topicId], REVIEW_CURATED[topicId]].filter(Boolean).join('\n').trim().split('\n').filter(Boolean).map((line) => {
     const [en, ...es] = line.split('|').map((x) => x.trim());
     return make(topicId, `${topicId}.curated`, 'sentence', en.split('~').map((x) => x.trim()), es);
   });
 
-export const textsFor = (topicId?: string): Exercise[] =>
-  [...TEXTS, ...FOCUSED_TEXTS].filter(([t]) => !topicId || t === topicId).map(([t, en, ...es]) => make(t, `${t}.text`, 'text', [en], es));
+const sentencePool = (topicId: string, bank?: PersonalBank): Exercise[] =>
+  curatedFor(topicId).concat(bank?.sentences.filter((entry) => entry.topicId === topicId).map((entry) => personalExercise(entry, 'sentence')) ?? []);
+
+export const textsFor = (topicId?: string, bank?: PersonalBank): Exercise[] =>
+  [...TEXTS, ...FOCUSED_TEXTS].filter(([t]) => !topicId || t === topicId).map(([t, en, ...es]) => make(t, `${t}.text`, 'text', [en], es))
+    .concat(bank?.texts.filter((entry) => !topicId || entry.topicId === topicId).map((entry) => personalExercise(entry, 'text')) ?? []);
 
 /** Una réplica de una conversación se corrige y se guarda igual que cualquier frase del tema. */
 export const lineExercise = (topicId: string, line: { en: string[]; es: string }): Exercise => {
@@ -64,8 +88,10 @@ export function promptKey(exercise: Exercise, direction: Direction): string {
   const source = sourceFor(exercise, direction).normalize('NFC').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   return `${direction}:${source.length.toString(36)}:${hash(source)}`;
 }
+export const promptProgressKeys = (exercise: Exercise, direction: Direction) =>
+  exercise.personal ? [promptKey(exercise, direction), `${direction}:${exercise.id}`] : [promptKey(exercise, direction)];
 export const promptSeen = (exercise: Exercise, direction: Direction, seen: ReadonlySet<string>) =>
-  seen.has(exercise.id) || seen.has(promptKey(exercise, direction));
+  seen.has(exercise.id) || promptProgressKeys(exercise, direction).some((key) => seen.has(key));
 
 interface ExerciseOptions {
   direction?: Direction;
@@ -74,6 +100,7 @@ interface ExerciseOptions {
   previousId?: string;
   /** Presupuesto para una búsqueda opcional. Sin él, se comprueba el agotamiento real. */
   sampleLimit?: number;
+  bank?: PersonalBank;
 }
 
 /** Busca material nuevo y verifica el agotamiento real de cada patrón si el muestreo rápido falla. */
@@ -84,7 +111,7 @@ export function findFreshExercise(topicId: string, seen: ReadonlySet<string>, se
     .filter((i) => !patternId || patternId === `${topicId}.${i}`);
   const fresh = (exercise: Exercise) => exercise.id !== previousId && matches(exercise) &&
     !(direction ? promptSeen(exercise, direction, seen) : seen.has(exercise.id));
-  const curated = curatedFor(topicId).filter((item) => (!patternId || item.patternId === patternId) && fresh(item));
+  const curated = sentencePool(topicId, options.bank).filter((item) => (!patternId || item.patternId === patternId) && fresh(item));
 
   if (curated.length && (!indices.length || rng() < 0.3)) return pick(rng, curated);
   for (let attempt = 0; attempt < (sampleLimit ?? 40) && indices.length; attempt++) {
@@ -106,7 +133,7 @@ export function nextExercise(topicId: string, seen: ReadonlySet<string>, seed: n
     (patternId ? findFreshExercise(topicId, seen, seed, options) : undefined);
   if (fresh) return fresh;
   const rng = seeded(seed);
-  const curated = curatedFor(topicId).filter((exercise) => exercise.id !== options.previousId);
+  const curated = sentencePool(topicId, options.bank).filter((exercise) => exercise.id !== options.previousId);
   if (curated.length) return pick(rng, curated);
   return fromPattern(topicId, 0, rng);
 }

@@ -41,6 +41,24 @@ npm run build
 
 Para agregar oraciones: una línea `inglés | español | otra traducción válida` en `src/content/curated.ts`. Después `npm test` avisa si falta la pronunciación de alguna palabra.
 
+## Mi banco
+
+En **Hoy → Mi banco → Elegir archivo JSON** elegí un JSON desde el dispositivo. La vista previa muestra altas, actualizaciones, duplicados y errores. **Confirmar importación** agrega el material al banco personal sin reemplazar tus respuestas ni repasos. La app puede importar y practicar sin conexión después de una carga previa.
+
+Usá **Descargar JSON de ejemplo** para preparar un lote con este formato. Un archivo lleva `"format": "puli-bank"`, `"version": 1` y las listas `topics`, `words`, `sentences` y `texts` que necesites.
+
+| Registro | Campos |
+|---|---|
+| Tema | `id`, `title`, `description`, `rules` (lista de reglas), `examples` opcional |
+| Palabra o expresión | `id`, `topicId`, `en` y `es` (listas de traducciones), `pronunciation` (cómo suena en español), `usage`, al menos un `examples`, `corrections` opcional |
+| Frase o texto | `id`, `topicId`, `en`, `es`, `pronunciation`. Puede incluir `usage`, `examples` y `corrections` |
+
+El primer elemento de `en` y de `es` es el modelo principal. Los demás son variantes aceptadas. Un ejemplo tiene `en` y `es` como textos. Cada corrección tiene `direction` (`es-en` o `en-es`), `wrong` (respuesta completa que activa la nota), `correct` y `explanation`.
+
+Los IDs empiezan con `mi-` y son únicos. Para revisar una ficha, repetí su ID y tema y mandá la ficha completa con el contenido actualizado. Usá otro ID para una acepción distinta. `topicId` puede apuntar a un tema personal nuevo del mismo archivo, a uno ya importado o a un [ID de tema del curso](src/content/topics.ts).
+
+**Exportar mi banco** descarga sólo el material, listo para abrirlo en otro dispositivo sin reemplazar su progreso. **Ajustes → Exportar respaldo** incluye además el progreso de ese dispositivo. Los datos se guardan localmente y cada lote admite hasta 1,5 MB.
+
 ## Mis dificultades
 
 Pestaña **Dificultades**: reúne lo que escribiste mal, lo que marcaste como «No sabía / usé traductor» y lo que agregues a mano, y lo repasa con frases nuevas.

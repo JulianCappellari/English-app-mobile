@@ -1,6 +1,7 @@
 import { conceptById } from '../content/lab-concepts';
-import { topicById } from '../content/topics';
-import { curatedFor, findFreshExercise, lineById, nextExercise, patternCount, promptKey, promptSeen, textsFor, TOPIC_IDS } from '../domain/bank';
+import { curatedFor, findFreshExercise, lineById, nextExercise, patternCount, personalExerciseFor, personalExercises, promptKey, promptSeen, textsFor, TOPIC_IDS } from '../domain/bank';
+import { catalogTopic } from '../domain/catalog';
+import type { PersonalBank } from '../domain/personal-bank';
 import { DICTATION_LEVELS, dictationLevel, difficultyOf, levelFor, mixedDirection, pickByLevel, planTopic } from '../domain/coach';
 import { hasNegation } from '../domain/correct';
 import { matchesComprehension } from '../domain/lab/comprehension';
@@ -11,7 +12,7 @@ import type { Direction, Exercise } from '../domain/types';
 import { dictationKey, skillKey } from './progress';
 import type { State } from './storage';
 
-export type TranslationSession = { mode: 'mix' } | { mode: 'topic'; topicId: string } | { mode: 'texts' } |
+export type TranslationSession = { mode: 'mix' } | { mode: 'topic'; topicId: string } | { mode: 'texts' } | { mode: 'personal' } |
   { mode: 'review'; target?: Retry; direction?: Direction };
 
 export interface PlannedTurn {
@@ -32,8 +33,9 @@ function pickText(exercises: Exercise[], direction: Direction, seen: ReadonlySet
 }
 
 /** Un repaso vuelve sobre la misma estructura, texto o réplica. Sólo se repite al agotarse las variantes. */
-function exerciseForRetry(target: Retry, direction: Direction, seen: ReadonlySet<string>, previousId: string | undefined, seed: number, rng: Rng) {
+function exerciseForRetry(target: Retry, direction: Direction, seen: ReadonlySet<string>, previousId: string | undefined, seed: number, rng: Rng, bank: PersonalBank) {
   if (target.line) return lineById(target.topicId, target.line);
+  if (target.patternId.includes('.mi-')) return personalExerciseFor(bank, target.topicId, target.patternId);
   const matches = target.cue === 'negation' ? (exercise: Exercise) => hasNegation(exercise.en[0], 'en') : undefined;
   if (target.patternId.endsWith('.text')) {
     const texts = textsFor(target.topicId);
@@ -48,8 +50,9 @@ function exerciseForRetry(target: Retry, direction: Direction, seen: ReadonlySet
   return search(matches) ?? (matches ? search(undefined) : undefined);
 }
 
-export function canReview(target: Retry): boolean {
+export function canReview(target: Retry, bank?: PersonalBank): boolean {
   if (target.line) return Boolean(lineById(target.topicId, target.line));
+  if (target.patternId.includes('.mi-')) return !!bank && !!personalExerciseFor(bank, target.topicId, target.patternId);
   if (target.patternId.endsWith('.text')) return textsFor(target.topicId).length > 0;
   if (target.patternId.endsWith('.curated')) return curatedFor(target.topicId).length > 0;
   const index = Number(target.patternId.split('.').at(-1));
@@ -67,17 +70,20 @@ export function planPractice(state: State, session: TranslationSession, now: num
   const history = state.attempts.filter((entry) => entry.channel === 'keyboard' || entry.channel === 'hand');
   const configured = session.mode === 'review' ? session.direction : state.direction === 'mixed' ? undefined : state.direction;
   const direction = configured ?? mixedDirection(history.filter((entry) => !entry.conversation && !entry.review).map((entry) => entry.direction), rng);
-  const options = { direction, previousId };
+  const options = { direction, previousId, bank: state.bank };
+  const serve = (exercise: Exercise | undefined): PlannedTurn | null => exercise
+    ? { exercise, direction, purpose: promptSeen(exercise, direction, seen) ? 'repeat' : 'new' } : null;
 
   if (session.mode === 'texts') {
-    const exercise = pickText(textsFor(), direction, seen, previousId, rng);
-    return exercise ? { exercise, direction, purpose: promptSeen(exercise, direction, seen) ? 'repeat' : 'new' } : null;
+    return serve(pickText(textsFor(undefined, state.bank), direction, seen, previousId, rng));
   }
 
-  const topics = session.mode === 'topic' ? [session.topicId] : TOPIC_IDS;
-  if (session.mode === 'topic' && !TOPIC_IDS.includes(session.topicId)) return null;
+  const ownTopics = new Set([...state.bank.sentences, ...state.bank.texts].map((entry) => entry.topicId));
+  const topics = session.mode === 'topic' ? [session.topicId] : [...new Set([...TOPIC_IDS, ...ownTopics])];
+  if (session.mode === 'topic' && !TOPIC_IDS.includes(session.topicId) && !ownTopics.has(session.topicId)) return null;
   const previousRetry = previous?.target && retryKey(previous.target);
   const available = state.retries.filter((target) => topics.includes(target.topicId) &&
+    (session.mode !== 'personal' || target.patternId.includes('.mi-')) &&
     (!configured || !target.direction || target.direction === configured) && retryKey(target) !== previousRetry);
   const due = available.filter((target) => retryDue(target, state.answered, now));
   const manual = session.mode === 'review' && !previous;
@@ -88,10 +94,11 @@ export function planPractice(state: State, session: TranslationSession, now: num
       : due;
   for (const target of retries) {
     const reviewDirection = target.direction ?? direction;
-    const exercise = exerciseForRetry(target, reviewDirection, seen, previousId, seed, rng);
+    const exercise = exerciseForRetry(target, reviewDirection, seen, previousId, seed, rng, state.bank);
     if (exercise) return { exercise, direction: reviewDirection, purpose: 'review', target };
   }
   if (session.mode === 'review') return null;
+  if (session.mode === 'personal') return serve(pickText(personalExercises(state.bank), direction, seen, previousId, rng));
 
   const skills = Object.fromEntries(topics.map((topic) => [topic, skillForDirection(state, topic, direction)]));
   const recent = [...new Set([previous?.exercise.topicId, ...history.slice(0, 8).map((entry) => entry.topicId)])]
@@ -118,7 +125,9 @@ export function planPractice(state: State, session: TranslationSession, now: num
   }
 
   for (const topic of [plan.topic, ...freshTopics, ...otherTopics.filter((id) => recent.includes(id))]) {
-    const first = findFreshExercise(topic, seen, seed, options);
+    const ownText = TOPIC_IDS.includes(topic) ? undefined : state.bank.texts.find((entry) => entry.topicId === topic);
+    const first = findFreshExercise(topic, seen, seed, options) ?? (ownText
+      ? textsFor(topic, state.bank).find((entry) => entry.id !== previousId && !promptSeen(entry, direction, seen)) : undefined);
     if (!first) continue;
     const level = levelFor(skills[topic], now);
     const recentPattern = previous?.exercise.topicId === topic ? previous.exercise.patternId
@@ -141,15 +150,16 @@ export function planPractice(state: State, session: TranslationSession, now: num
     const pool = varied.length ? varied : candidates;
     const exercise = pickByLevel(pool, level)!;
     const adjusted = level !== 'any' && pool.some((entry) => difficultyOf(entry) !== difficultyOf(exercise));
-    const why = topic === plan.topic && plan.baseOf ? `Para reforzar una base de «${topicById(plan.baseOf).title}».`
+    const why = topic === plan.topic && plan.baseOf ? `Para reforzar una base de «${catalogTopic(state.bank, plan.baseOf)?.title}».`
       : !adjusted ? undefined
         : level === 'harder' ? 'Venís bien en este sentido. Probá una frase más exigente.' : 'Una frase más sencilla para afianzar este tema.';
     return { exercise, direction, purpose: 'new', why };
   }
 
   const exercise = findFreshExercise(plan.topic, EMPTY_SEEN, seed, options)
-    ?? findFreshExercise(plan.topic, EMPTY_SEEN, seed, { direction });
-  return exercise ? { exercise, direction, purpose: promptSeen(exercise, direction, seen) ? 'repeat' : 'new' } : null;
+    ?? findFreshExercise(plan.topic, EMPTY_SEEN, seed, { direction, bank: state.bank })
+    ?? pickText(textsFor(plan.topic, state.bank), direction, seen, previousId, rng);
+  return serve(exercise);
 }
 
 /** Primero una que no salió y ya toca; si no, una nueva del largo que corresponde y de otro tema. */

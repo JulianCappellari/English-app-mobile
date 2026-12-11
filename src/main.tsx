@@ -10,6 +10,7 @@ import { LabSession } from './ui/lab/Session';
 import { ConversationHub } from './ui/ConversationHub';
 import { StoreProvider } from './ui/store';
 import { Words } from './ui/Words';
+import { Bank } from './ui/Bank';
 import { Icon } from './ui/icons';
 import type { Direction } from './domain/types';
 import './styles.css';
@@ -46,7 +47,8 @@ function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [wordDirection, setWordDirection] = useState<Direction>('es-en');
   const [session, setSession] = useState<Session | null>(null);
-  const lastSession = useRef<Session | null>(null);
+  const sessions = useRef(new Map<number, Session>());
+  const sessionNumber = useRef(0);
   const restoreFocus = useRef(false);
 
   // El botón "atrás" del teléfono cierra la práctica en vez de salir de la app.
@@ -54,8 +56,9 @@ function App() {
     // Tras recargar durante una práctica, esa entrada del historial ya no tiene sesión que mostrar.
     if (history.state?.practice) history.replaceState(null, '');
     const back = (event: PopStateEvent) => {
-      restoreFocus.current = !event.state?.practice;
-      setSession(event.state?.practice ? lastSession.current : null);
+      const next = sessions.current.get(event.state?.practice) ?? null;
+      restoreFocus.current = !next;
+      setSession(next);
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
@@ -68,8 +71,9 @@ function App() {
   }, [session]);
 
   const start = (next: Session) => {
-    lastSession.current = next;
-    history.pushState({ practice: true }, '');
+    const id = ++sessionNumber.current;
+    sessions.current.set(id, next);
+    history.pushState({ practice: id }, '');
     setSession(next);
     window.scrollTo(0, 0);
   };
@@ -79,7 +83,11 @@ function App() {
   if (session?.mode === 'dictation') return <Dictation onExit={() => history.back()} />;
   if (session?.mode === 'lab') return <LabSession kind={session.kind} itemId={session.itemId} onExit={() => history.back()} />;
   if (session?.mode === 'import') return <Import onExit={() => history.back()} />;
-  if (session) return <Practice session={session} onExit={() => history.back()} />;
+  if (session?.mode === 'bank') return <Bank onExit={() => history.back()}
+    onPractice={() => start({ mode: 'personal' })} onWords={() => start({ mode: 'word-session', theme: 'personal' })} />;
+  if (session?.mode === 'word-session') return <Words onExit={() => history.back()} initialDirection={session.direction} initialTheme={session.theme} />;
+  if (session) return <Practice session={session} onExit={() => history.back()}
+    onWords={(theme) => start({ mode: 'word-session', theme })} />;
 
   return (
     <>

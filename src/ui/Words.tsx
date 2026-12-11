@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { topicById } from '../content/topics';
-import { wordAnswers, WORDS, WORD_USAGE, type Word } from '../content/words';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { wordAnswers, WORD_USAGE, type Word } from '../content/words';
+import { catalogTopic, catalogWords } from '../domain/catalog';
 import { confusedWith } from '../domain/confusion';
 import { correct, type Correction } from '../domain/correct';
 import { exampleFor } from '../domain/examples';
@@ -12,14 +12,15 @@ import { creditWord } from '../services/lab';
 import { newAttemptId, recordWord, wordStats } from '../services/progress';
 import type { State } from '../services/storage';
 import { Listen, Pronounce, RedPen } from './parts';
+import { BankNotes } from './BankNotes';
 import { useStore } from './store';
+import { Icon } from './icons';
 
-const THEMES = [...new Set(WORDS.map((w) => w.topicId))];
 const cardKey = (word: Word, direction: Direction) => `${word.id}:${direction}`;
-const wordsFor = (theme: string) => theme === 'all' ? WORDS : WORDS.filter((word) => word.topicId === theme);
-function draw(theme: string, direction: Direction, cards: State['words'], previous?: string): Word {
+const wordsFor = (words: Word[], theme: string) => theme === 'all' ? words
+  : words.filter((word) => theme === 'personal' ? !!word.personal : word.topicId === theme);
+function draw(words: Word[], direction: Direction, cards: State['words'], previous?: string): Word {
   const now = Date.now();
-  const words = wordsFor(theme);
   const directionCards = Object.fromEntries(words.flatMap((word) => {
     const card = cards[cardKey(word, direction)];
     return card ? [[word.id, card]] : [];
@@ -34,11 +35,18 @@ function returns(wait: number) {
   return days === 1 ? 'Vuelve mañana.' : `Vuelve en ${days} días.`;
 }
 
-export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direction }) {
+export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit }: {
+  initialDirection?: Direction; initialTheme?: string; onExit?: () => void;
+}) {
   const { state, update } = useStore();
-  const [theme, setTheme] = useState('all');
+  const words = useMemo(() => catalogWords(state.bank), [state.bank]);
+  const [selectedTheme, setTheme] = useState(initialTheme);
+  const themed = wordsFor(words, selectedTheme);
+  const theme = themed.length ? selectedTheme : 'all';
+  const chosenWords = themed.length ? themed : words;
+  const themes = [...new Set(words.map((word) => word.topicId))];
   const [reverse, setReverse] = useState(initialDirection === 'en-es');
-  const [word, setWord] = useState(() => draw('all', initialDirection, state.words));
+  const [wordId, setWordId] = useState(() => draw(chosenWords, initialDirection, state.words).id);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Correction | null>(null);
   const [saving, setSaving] = useState(false);
@@ -51,13 +59,13 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
   const input = useRef<HTMLInputElement>(null);
 
   const direction: Direction = reverse ? 'en-es' : 'es-en';
+  const word = chosenWords.find((entry) => entry.id === wordId) ?? draw(chosenWords, direction, state.words);
   const card = state.words[cardKey(word, direction)];
   const now = Date.now();
-  const chosenWords = wordsFor(theme);
   const stats = wordStats(state, chosenWords, direction, now);
   const answeredToday = stats.right + stats.close + stats.wrong;
-  const usage = WORD_USAGE[word.en];
-  const example = usage ? { en: usage.example, es: usage.translation } : result ? exampleFor(word) : undefined;
+  const usage = word.personal ? undefined : WORD_USAGE[word.en];
+  const example = usage ? { en: usage.example, es: usage.translation } : result && !word.personal ? exampleFor(word) : undefined;
 
   useEffect(() => {
     if (result) feedback.current?.focus();
@@ -68,7 +76,7 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
     else if (contrast.current) contrast.current.wait -= 1;
     const partner = contrast.current && contrast.current.wait <= 0 ? contrast.current.word : null;
     if (partner) contrast.current = null;
-    setWord(partner ?? draw(nextTheme, nextDirection, state.words, previous));
+    setWordId((partner ?? draw(wordsFor(words, nextTheme), nextDirection, state.words, previous)).id);
     setComparing(!!partner);
     setConfused(null);
     setText('');
@@ -82,9 +90,9 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
     attemptId.current = id;
     const r = correct(answer, wordAnswers(word, reverse), reverse ? 'es' : 'en');
     setResult(r);
-    const other = r.verdict === 'perfect' || r.verdict === 'good' ? undefined : confusedWith(answer, word, reverse);
+    const other = r.verdict === 'perfect' || r.verdict === 'good' ? undefined : confusedWith(answer, word, reverse, words);
     setConfused(other ? { with: other, answer: answer.trim() } : null);
-    if (other && (theme === 'all' || other.topicId === theme)) contrast.current = { word: other, wait: 3 };
+    if (other && chosenWords.some((entry) => entry.id === other.id)) contrast.current = { word: other, wait: 3 };
     setSaving(true);
     const outcome = r.verdict === 'perfect' ? 'right' : r.verdict === 'good' || r.verdict === 'close' ? 'close' : 'wrong';
     const at = Date.now();
@@ -106,6 +114,10 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
 
   return (
     <main className="screen">
+      {onExit && <header className="bar">
+        <button type="button" className="icon" onClick={onExit} aria-label="Volver"><Icon name="close" /></button>
+        <span className="topic">Práctica de vocabulario</span>
+      </header>}
       <header className="title">
         <h1 tabIndex={-1}>Palabras</h1>
         <p className="muted">{answeredToday
@@ -123,7 +135,8 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
           Tema
           <select disabled={saving} value={theme} onChange={(e) => { setTheme(e.target.value); show(e.target.value); }}>
             <option value="all">Todos</option>
-            {THEMES.map((t) => <option key={t} value={t}>{topicById(t).title}</option>)}
+            {!!state.bank.words.length && <option value="personal">Mi banco</option>}
+            {themes.map((t) => <option key={t} value={t}>{catalogTopic(state.bank, t)?.title ?? t}</option>)}
           </select>
         </label>
         <label className="field">
@@ -140,7 +153,7 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
       </div>
 
       <section className="card prompt">
-        <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {topicById(word.topicId).title}</p>
+        <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {catalogTopic(state.bank, word.topicId)?.title}</p>
         <h2 className="word" lang={reverse ? 'en' : 'es'}>{reverse ? word.en : word.es}</h2>
         {reverse && <Listen text={word.en} />}
       </section>
@@ -176,7 +189,9 @@ export function Words({ initialDirection = 'es-en' }: { initialDirection?: Direc
               {word.note && <ul className="tips"><li>{word.note}</li></ul>}
               {example && <div><p lang="en">{example.en}</p><p className="muted small">{example.es}</p></div>}
             </section>
-            <Pronounce text={word.en} />
+            {word.personal && <BankNotes notes={word.personal} direction={direction}
+              answer={result.verdict === 'wrong' || result.verdict === 'close' ? text : undefined} />}
+            <Pronounce text={word.en} guide={word.personal?.pronunciation} />
             <button type="submit" disabled={saving} className="primary">Siguiente</button>
           </div>
         )}

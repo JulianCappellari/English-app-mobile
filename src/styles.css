@@ -250,6 +250,14 @@ form > details.card { margin-bottom: 0.75rem; }
 .field select, .field input, .field textarea, .exam-input { width: 100%; font-size: 1.0625rem; font-weight: 400; background: var(--surface); border: 1.5px solid var(--field); border-radius: var(--r-control); padding: 0.45rem 0.65rem; }
 .field select, .field input { min-height: 2.9rem; }
 .field textarea { resize: vertical; }
+.bank-screen { overflow-wrap: anywhere; }
+.bank-screen .bar h1 { margin: 0; }
+.bank-entry { border-top: 1px solid var(--line); padding-block: 0.55rem; }
+.bank-entry-heading { min-width: 0; display: grid; gap: 0.14rem; }
+.bank-entry:not([open]) .bank-entry-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bank-entry-heading small { font-weight: 400; }
+.bank-entry > .stack { padding: 0.35rem 0 0.25rem; }
+.bank-notes { overflow-wrap: anywhere; }
 .check-field { min-height: 2.9rem; display: flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; }
 .check-field input { width: 1.25rem; height: 1.25rem; accent-color: var(--brand); }
 
