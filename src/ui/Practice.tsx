@@ -3,6 +3,8 @@ import { situationById } from '../content/situations';
 import { catalogTopic } from '../domain/catalog';
 import { sourceFor } from '../domain/bank';
 import { bringForward, confusedPairs } from '../domain/confusion';
+import { classify, ERROR_HINTS } from '../domain/errors';
+import { rememberPair } from '../domain/personal-contrasts';
 import { correct, hasNegation, type Correction, type IssueType } from '../domain/correct';
 import { consultedFindings } from '../domain/lab/analyze';
 import { bilingualPair } from '../domain/lab/comprehension';
@@ -21,9 +23,11 @@ import { useStore } from './store';
 import { TopicIntro } from './TopicIntro';
 import { Conversation } from './Conversation';
 import { Icon } from './icons';
+import { useBack } from './back';
+import { Summary } from './Summary';
 
 export type Session = TranslationSession | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'conversation' } |
-  { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'import' } | { mode: 'bank' } |
+  { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'contrasts' } | { mode: 'workshop' } | { mode: 'import' } | { mode: 'bank' } |
   { mode: 'word-session'; theme: string; direction?: Direction };
 type Turn = PlannedTurn & { id: string };
 
@@ -41,15 +45,6 @@ function draw(state: State, session: TranslationSession, previous?: Turn): Turn 
 
 const toOutcome = (c: Correction): Outcome =>
   c.verdict === 'wrong' ? 'wrong' : c.verdict === 'perfect' ? 'right' : 'close';
-
-function hintFor(correction: Correction): string {
-  const categories = correction.issues.map((issue) => issue.type);
-  if (categories.includes('meaning')) return 'Revisá si se conserva el sentido. Prestá atención a la negación, la cantidad y lo que se afirma.';
-  if (categories.includes('form')) return 'Buscá el verbo principal. Comprobá su tiempo y quién realiza la acción.';
-  if (categories.includes('order')) return 'Probá cambiar el orden de las palabras.';
-  if (categories.includes('missing') || categories.includes('extra')) return 'Compará las ideas con el original. Puede faltar o sobrar una parte.';
-  return 'Revisá las palabras elegidas y si transmiten la misma idea que la consigna.';
-}
 
 interface Checked {
   answer: string;
@@ -70,6 +65,10 @@ export function Practice({ session, onExit, onWords }: { session: TranslationSes
   const [mode, setMode] = useState(state.entryMode);
   const [intro, setIntro] = useState(session.mode === 'topic');
   const [talk, setTalk] = useState<number | null>(null);
+  useBack(talk !== null, () => setTalk(null));
+  const [startedAt] = useState(Date.now);
+  const [ended, setEnded] = useState(false);
+  if (ended) return <Summary since={startedAt} onClose={onExit} />;
   if (talk !== null && session.mode === 'topic' && situationById(session.topicId)) {
     return <Conversation topicId={session.topicId} index={talk} onExit={() => setTalk(null)} />;
   }
@@ -77,25 +76,39 @@ export function Practice({ session, onExit, onWords }: { session: TranslationSes
     return <TopicIntro topicId={session.topicId} onExit={onExit} onTalk={setTalk} onWords={onWords}
       onStart={() => { setTurn(draw(state, session)); setIntro(false); window.scrollTo(0, 0); }} />;
   }
+  // Cerrar muestra el resumen solo si hubo algo para resumir.
+  const close = (answering = false) => {
+    if (answering || state.attempts.some((entry) => entry.at >= startedAt)) {
+      setEnded(true);
+      window.scrollTo(0, 0);
+    } else onExit();
+  };
   if (!turn) {
     return <main className="screen">
       <header className="title"><h1>Repaso terminado</h1></header>
       <p className="card">Por ahora no quedan errores pendientes de repaso inmediato.</p>
-      <button type="button" className="primary" onClick={onExit}>Volver</button>
+      <button type="button" className="primary" onClick={() => close()}>Volver</button>
     </main>;
   }
   return <ExerciseTurn key={turn.id} turn={turn} mode={mode} onMode={(value) => {
     setMode(value);
     void update(() => ({ entryMode: value }));
-  }} onExit={onExit}
+  }} onExit={close}
     onNext={() => { setTurn(draw(state, session, turn)); window.scrollTo(0, 0); }} />;
+}
+
+/** Segunda pista: qué parte de tu respuesta revisar, sin mostrar la solución. */
+function Zones({ correction }: { correction: Correction }) {
+  return <p className="zones">{correction.tokens.map((token, i) => <span key={i} className={token.status === 'ok' ? undefined : 'mark'}>
+    {token.text === '___' ? '(falta algo)' : token.text}{' '}
+  </span>)}</p>;
 }
 
 function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   turn: Turn;
   mode: 'keyboard' | 'hand';
   onMode: (value: 'keyboard' | 'hand') => void;
-  onExit: () => void;
+  onExit: (answering: boolean) => void;
   onNext: () => void;
 }) {
   const { state, update } = useStore();
@@ -105,6 +118,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   const [manualText, setManualText] = useState(false);
   const [notice, setNotice] = useState('');
   const [first, setFirst] = useState<Checked | null>(null);
+  const [hints, setHints] = useState(1);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<'reading' | 'reviewing' | null>(null);
@@ -131,10 +145,19 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   const topic = catalogTopic(state.bank, exercise.topicId);
   const english = exercise.en[0];
   const textMode = mode === 'keyboard' || transcribed || manualText;
+  const leave = useRef<(closing?: boolean) => void>(() => {});
 
   useEffect(() => {
     heading.current?.focus();
-    return () => request.current?.abort();
+    // Cerrar la app no desmonta nada: hay que escuchar la salida de la página.
+    const closing = (event: PageTransitionEvent) => { if (!event.persisted) leave.current(true); };
+    window.addEventListener('pagehide', closing);
+    return () => {
+      window.removeEventListener('pagehide', closing);
+      request.current?.abort();
+      // Salir después de un intento fallido lo registra igual que «Ver corrección».
+      leave.current();
+    };
   }, []);
 
   useEffect(() => {
@@ -146,7 +169,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
     if (hasResult) feedback.current?.focus();
   }, [hasResult]);
 
-  function finish(value: Result) {
+  function finish(value: Result, closing = false) {
     if (recorded.current) return;
     setResult(value);
     if (!value.outcome) return;
@@ -180,7 +203,8 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
     const mixed = toEs ? [] : confusedPairs(tried.filter((entry) => reviewed?.verdict !== 'right' || entry.answer !== value.checked?.answer)
       .flatMap((entry) => entry.correction.issues));
     setConfused(mixed);
-    void update((latest) => ({ words: bringForward(latest.words, mixed, at), lab: recordPractice(latest.lab, event, turn.id, at), ...recordTranslation(latest, {
+    void update((latest) => ({ confused: mixed.reduce((pairs, [used, wanted]) => rememberPair(pairs, wanted.id, used.id), latest.confused),
+      words: bringForward(latest.words, mixed, at), lab: recordPractice(latest.lab, event, turn.id, at), ...recordTranslation(latest, {
       exercise,
       answer,
       best: reviewed?.corrected || value.checked?.correction.best || accepted[0],
@@ -191,9 +215,15 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       attempt: {
         id: turn.id, at, topicId: exercise.topicId, direction, focus, outcome, guided: helped,
         review: !!turn.target, channel: value.manual || mode === 'hand' ? 'hand' : 'keyboard',
+        errors: [...new Set(tried.flatMap((entry) => reviewed?.verdict === 'right' && entry.answer === value.checked?.answer ? [] : classify(entry.correction, lang)))],
       },
-    }) })).catch(() => setError('No se pudo guardar el intento.')).finally(() => setSaving(false));
+    }) }), false, closing).catch(() => setError('No se pudo guardar el intento.')).finally(() => setSaving(false));
   }
+
+  const pending = checked ?? first;
+  leave.current = (closing) => {
+    if (pending) finish({ checked: pending, outcome: toOutcome(pending.correction) }, closing);
+  };
 
   async function saveConsultations() {
     const fragments = markedFragments(toEs ? source : result?.checked?.answer ?? '', marks);
@@ -289,7 +319,7 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   return (
     <main className="screen">
       <header className="bar">
-        <button type="button" className="icon" onClick={() => { request.current?.abort(); onExit(); }} aria-label="Salir de la práctica"><Icon name="close" /></button>
+        <button type="button" className="icon" onClick={() => { request.current?.abort(); onExit(!!pending || !!result?.outcome); }} aria-label="Salir de la práctica"><Icon name="close" /></button>
         <span className="topic">{topic?.title ?? 'Práctica'}</span>
         <span className="count" aria-label={'Respuestas de hoy: ' + today + ' de ' + state.goal}>{today}/{state.goal}</span>
       </header>
@@ -375,7 +405,10 @@ function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       {checked && !hasResult && textMode && (
         <section className="card" aria-live="polite">
           <h2>Probá una vez más</h2>
-          <p>{hintFor(checked.correction)}</p>
+          <p>{ERROR_HINTS[classify(checked.correction, lang)[0] ?? 'other']}</p>
+          {hints > 1 && <Zones correction={checked.correction} />}
+          {hints === 1 && checked.correction.tokens.some((token) => token.status === 'ok') &&
+            <button type="button" className="chip" onClick={() => setHints(2)}>Otra pista: dónde está</button>}
           <div className="row">
             <button type="button" className="secondary" disabled={!!busy}
               onClick={() => finish({ checked, outcome: toOutcome(checked.correction) })}>Ver corrección</button>

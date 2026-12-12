@@ -12,6 +12,8 @@ import { newAttemptId } from '../../services/progress';
 import { loadAi } from '../../services/storage';
 import type { Session } from '../Practice';
 import { Pronounce } from '../parts';
+import { useBack } from '../back';
+import { reviewLimit, sameDay, spread } from '../../domain/load';
 import { useStore } from '../store';
 import { AddDifficulty, ConceptHelp, MeaningField } from './shared';
 
@@ -27,6 +29,7 @@ export function LabScreen({ start }: { start: (session: Session) => void }) {
   const [view, setView] = useState<View>('summary');
   const [open, setOpen] = useState<string | null>(null);
   const item = state.lab.items.find((entry) => entry.id === open);
+  useBack(!!item, () => { setOpen(null); window.scrollTo(0, 0); });
 
   useEffect(() => {
     if (!state.lab.seeded || !state.lab.seededTranslationReview) void update((latest) => ({ lab: seedLab(latest.lab, Date.now()) }));
@@ -53,7 +56,7 @@ function Summary({ start, open }: { start: (session: Session) => void; open: (id
   const top = ranked(ready.filter((item) => isDue(item, now) && item.srs.state !== 'mastered'), now).slice(0, 5);
   const unanswered = state.lab.items.filter((item) => !item.meaning && item.type === 'vocabulary' && !ready.includes(item));
   const figures: [number, string][] = [
-    [data.pending, 'pendientes'], [data.due, 'para repasar hoy'], [data.newWords, 'palabras nuevas'], [data.structures, 'estructuras con problemas'],
+    [data.pending, 'pendientes'], [spread(data.due, practice.items.filter((entry) => entry.srs.lastAt && sameDay(entry.srs.lastAt, now)).length, reviewLimit(state.goal)).today, 'para repasar hoy'], [data.newWords, 'palabras nuevas'], [data.structures, 'estructuras con problemas'],
     [data.recurrent, 'errores recurrentes'], [data.consolidating, 'consolidando'], [data.mastered, 'dominadas'],
     [state.lab.items.filter((item) => item.nature === 'pending').length, 'por confirmar'],
   ];

@@ -3,7 +3,8 @@ import { load, save, STORAGE_KEY, type State } from '../services/storage';
 
 interface Store {
   state: State;
-  update: (change: (s: State) => Partial<State>, requireSaved?: boolean) => Promise<boolean>;
+  /** `now` guarda en el acto, sin esperar el turno entre pestañas: es para cuando la página se está cerrando. */
+  update: (change: (s: State) => Partial<State>, requireSaved?: boolean, now?: boolean) => Promise<boolean>;
 }
 const Context = createContext<Store | null>(null);
 
@@ -11,7 +12,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(load);
   const [failed, setFailed] = useState(false);
   const pending = useRef<Array<(s: State) => Partial<State>>>([]);
-  const update = useCallback<Store['update']>((change, requireSaved = false) => {
+  const update = useCallback<Store['update']>((change, requireSaved = false, now = false) => {
     const commit = () => {
       // Aplicar los cambios sobre la última versión persistida, incluso desde otra pestaña.
       const base = pending.current.reduce((latest, operation) => ({ ...latest, ...operation(latest) }), load());
@@ -23,7 +24,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setFailed(!saved);
       return saved;
     };
-    if (navigator.locks && window.isSecureContext) return navigator.locks.request(STORAGE_KEY, commit);
+    if (!now && navigator.locks && window.isSecureContext) return navigator.locks.request(STORAGE_KEY, commit);
     return Promise.resolve(commit());
   }, []);
   useEffect(() => {

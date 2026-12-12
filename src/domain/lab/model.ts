@@ -131,8 +131,14 @@ export const occurrenceId = (stamp: string, finding: Finding) =>
 /** Suma detecciones. Repetir la misma operación no duplica nada. */
 export function addFindings(lab: Lab, findings: Finding[], stamp: string, now: number): Lab {
   const items = [...lab.items];
-  for (const finding of findings) {
-    const id = occurrenceId(stamp, finding);
+  for (const raw of findings) {
+    const id = occurrenceId(stamp, raw);
+    // Lo que excede los límites se recorta acá: si no, al recargar se descartaría la dificultad entera.
+    const { occurrence } = raw;
+    const finding: Finding = { ...raw, key: raw.key.slice(0, 240), occurrence: {
+      ...occurrence, fragment: occurrence.fragment.slice(0, 1500), correction: occurrence.correction.slice(0, 2200),
+      sentence: occurrence.sentence.slice(0, 1500), origin: occurrence.origin.slice(0, 200),
+    } };
     const index = items.findIndex((item) => item.key === finding.key);
     if (index < 0) {
       if (items.length >= MAX_ITEMS) continue;

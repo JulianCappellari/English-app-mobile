@@ -76,6 +76,21 @@ export function difficultyOf(exercise: Pick<Exercise, 'en'>): number {
 
 export type Level = 'easier' | 'any' | 'harder';
 
+/** Aciertos a los que se apunta: ni tan fácil que aburra ni tan difícil que frustre. */
+export const TARGET_SUCCESS = 0.8;
+
+/** Estimación simple: lo que venís recordando del tema y sus estructuras, menos lo compleja que es la frase. */
+export function predictSuccess(skills: (Skill | undefined)[], exercise: Pick<Exercise, 'en'>, now: number): number {
+  const known = skills.flatMap((skill) => skill && skill.seen >= ENOUGH ? [retention(skill, now)] : []);
+  const base = known.length ? known.reduce((a, b) => a + b, 0) / known.length : TARGET_SUCCESS;
+  return Math.min(0.95, Math.max(0.05, base - (difficultyOf(exercise) - 12) * 0.015));
+}
+
+export function closestToTarget<T>(candidates: T[], predict: (item: T) => number): T | undefined {
+  const distance = (item: T) => Math.abs(predict(item) - TARGET_SUCCESS);
+  return candidates.reduce<T | undefined>((best, item) => !best || distance(item) < distance(best) ? item : best, undefined);
+}
+
 /** Con pocos datos no se ajusta nada. La banda del medio tampoco: evita que oscile. */
 export function levelFor(skill: Skill | undefined, now: number): Level {
   if (!skill || skill.seen < 5) return 'any';
@@ -95,6 +110,8 @@ export type StepKind = 'errors' | 'difficulties' | 'words' | 'topic' | 'conversa
 export interface Signals {
   dueErrors: number;
   dueDifficulties: number;
+  /** Vencidas en total, cuando se reparten en varios días. */
+  backlog?: number;
   dueWords: number;
   weakTopic?: { id: string; title: string; percent: number };
   /** Días desde la última conversación; sin dato, nunca hiciste una. */
@@ -112,11 +129,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * Ordena lo que conviene hacer ahora. Solo entra lo que tiene algo real detrás; la utilidad
  * pesa primero lo que se olvida si no se repasa y crece (con tope) con la cantidad acumulada.
  */
-export function nextSteps({ dueErrors, dueDifficulties, dueWords, weakTopic, daysSinceTalk, answered }: Signals): Step[] {
+export function nextSteps({ dueErrors, dueDifficulties, backlog, dueWords, weakTopic, daysSinceTalk, answered }: Signals): Step[] {
   const steps: Step[] = [];
   const urgency = (base: number, n: number) => base + Math.min(n, 30);
   if (dueErrors) steps.push({ kind: 'errors', utility: urgency(60, dueErrors * 3), title: 'Repasar tus errores', reason: `${plural(dueErrors, 'error ya toca', 'errores ya tocan')} hoy.` });
-  if (dueDifficulties) steps.push({ kind: 'difficulties', utility: urgency(50, dueDifficulties), title: 'Repasar tus dificultades', reason: `${plural(dueDifficulties, 'dificultad vencida', 'dificultades vencidas')}.` });
+  if (dueDifficulties) steps.push({ kind: 'difficulties', utility: urgency(50, dueDifficulties), title: 'Repasar tus dificultades', reason: backlog && backlog > dueDifficulties
+    ? `${dueDifficulties} para hoy, de ${backlog} vencidas. El resto se reparte en los próximos días.`
+    : `${plural(dueDifficulties, 'dificultad vencida', 'dificultades vencidas')}.` });
   if (dueWords) steps.push({ kind: 'words', utility: urgency(45, dueWords), title: 'Repasar palabras', reason: `${plural(dueWords, 'palabra pendiente', 'palabras pendientes')} de repaso.` });
   if (weakTopic) steps.push({ kind: 'topic', utility: 55, topicId: weakTopic.id, title: weakTopic.title, reason: `${weakTopic.percent} % de dominio estimado según tu práctica.` });
   // La conversación pone todo en uso; se propone cuando ya hay práctica previa y hace rato que no.

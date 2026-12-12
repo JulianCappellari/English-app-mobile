@@ -162,7 +162,8 @@ describe('plazos según tu memoria', () => {
     for (let interval = 1; interval < 200; interval++) {
       expect(reviewWord({ ...card, ease: 1.3, interval }, 'right', 0, 0.7).interval).toBeGreaterThan(interval);
     }
-    expect(reviewWord({ ...card, reps: 1, interval: 1 }, 'right', 0, 0.7).interval).toBe(2);
+    // Desde el segundo acierto el plazo lo marca FSRS; solo se exige que avance.
+    expect(reviewWord({ ...card, reps: 1, interval: 1 }, 'right', 0, 0.7).interval).toBeGreaterThan(1);
   });
 
   it('solo marca como prueba de memoria lo que volvió al vencer tras un día', () => {

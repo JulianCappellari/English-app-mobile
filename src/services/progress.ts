@@ -1,12 +1,27 @@
 import { promptKey, promptProgressKeys, sourceFor } from '../domain/bank';
-import { discountAssisted, recallPace, retryKey, reviewWord, updateHeard, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
-import { markPracticeHelp } from '../domain/lab/model';
+import { CONCEPTS } from '../content/lab-concepts';
+import type { ErrorKind } from '../domain/errors';
+import { logAnswer } from '../domain/history';
+import { STAGES, workshopKey } from '../domain/workshop';
+import { discountAssisted, expectedRecall, recallPace, retryKey, reviewWord, updateHeard, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
+import { markPracticeHelp, occurrenceId, removeOccurrence, type Finding } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
 import { countAnswer, dayKey, type Attempt, type State } from './storage';
 
 export const newAttemptId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
 export const skillKey = (topicId: string, direction: Direction) => `${topicId}:${direction}`;
 export const dictationKey = (exercise: Exercise) => promptKey(exercise, 'en-es').replace(/^en-es:/, 'dictation:');
+
+/** Qué estructuras puede explicar cada tipo de error. Ortografía y «otro» no culpan a ninguna. */
+const BLAMED: Partial<Record<ErrorKind, string[]>> = {
+  tense: ['perfect', 'tenses', 'passive', 'modals', 'conditionals', 'reported', 'patterns'],
+  preposition: ['prepositions', 'phrasal', 'perfect'],
+  article: ['articles', 'quantifiers'],
+  order: ['order', 'relatives', 'reported'],
+  agreement: ['agreement', 'literal'],
+  negation: ['modals', 'quantifiers'],
+  vocabulary: ['confusables', 'phrasal', 'literal', 'pronouns', 'relatives', 'comparatives'],
+};
 
 export interface TranslationResult {
   attempt: Attempt;
@@ -35,6 +50,7 @@ export function recordTranslation(state: State, result: TranslationResult): Part
     ...counts,
     seen: freshKeys.length ? [...state.seen, ...freshKeys] : state.seen,
     attempts: [performed, ...state.attempts].slice(0, 250),
+    days: logAnswer(state.days, at, outcome, attempt.errors),
   };
   if (personalVariant) {
     const known = state.accepted[variantKey] ?? [];
@@ -47,6 +63,14 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   if (outcome !== 'unscored') {
     next.skills = { ...state.skills, [topicId]: updateSkill(state.skills[topicId], outcome, at) };
     next.directionSkills = { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], outcome, at) };
+    // La misma respuesta mide cada estructura que tenía la frase en inglés.
+    // Un acierto cuenta para todas; un fallo, solo para las que explica el tipo de error.
+    const blamed = new Set((attempt.errors ?? []).flatMap((kind) => BLAMED[kind] ?? []));
+    const used = CONCEPTS.filter((concept) => concept.match?.test(exercise.en[0]) && (outcome === 'right' || blamed.has(concept.category)));
+    if (used.length) {
+      next.structures = { ...state.structures };
+      for (const { id } of used) next.structures[id] = updateSkill(state.structures[id], outcome, at);
+    }
   }
   if (outcome !== 'unscored' || feedback !== 'right') {
     next.retries = updateRetries(state.retries, retry, feedback, target ? state.answered : counts.answered, at);
@@ -70,6 +94,7 @@ export function markTranslationAssisted(state: State, id: string, target?: Retry
       ? { ...entry, guided: true, outcome: entry.outcome === 'right' ? 'close' : entry.outcome } : entry),
     lab: markPracticeHelp(state.lab, id),
   };
+  if (attempt.outcome === 'right') next.days = logAnswer(logAnswer(state.days, attempt.at, 'right', [], -1), attempt.at, 'close');
   if (attempt.outcome !== 'right') return next;
   const key = skillKey(attempt.topicId, attempt.direction);
   const later = state.attempts.slice(0, index).filter((entry) => entry.topicId === attempt.topicId &&
@@ -110,8 +135,59 @@ export function recordWord(state: State, cardId: string, attempt: Attempt): Part
   return {
     ...countAnswer(state, new Date(attempt.at)),
     words: { ...state.words, [cardId]: card },
-    attempts: [{ ...attempt, recall, wordId: cardId.slice(0, -6) }, ...state.attempts].slice(0, 250),
+    attempts: [{
+      ...attempt, recall, wordId: cardId.slice(0, -6), predicted: recall && expectedRecall(previous, attempt.at),
+    }, ...state.attempts].slice(0, 250),
+    days: logAnswer(state.days, attempt.at, attempt.outcome),
   };
+}
+
+/**
+ * «Mi respuesta también vale»: el intento queda sin nota, la tarjeta y las dificultades vuelven a como
+ * estaban y la próxima vez esa respuesta cuenta como correcta.
+ */
+export function acceptWord(state: State, cardId: string, attemptId: string, answer: string, previous: State['words'][string] | undefined, missed: Finding[]): Partial<State> {
+  const variant = answer.trim().slice(0, 1500);
+  const graded = state.attempts.find((saved) => saved.id === attemptId);
+  if (!variant || !graded || graded.outcome === 'unscored') return {};
+  const words = { ...state.words };
+  if (previous) words[cardId] = previous;
+  else delete words[cardId];
+  let lab = state.lab;
+  for (const finding of missed) {
+    const item = lab.items.find((entry) => entry.key === finding.key.slice(0, 240));
+    if (item) lab = removeOccurrence(lab, item.id, occurrenceId(attemptId, finding));
+  }
+  const known = state.accepted[cardId] ?? [];
+  return {
+    words, lab,
+    days: logAnswer(logAnswer(state.days, graded.at, graded.outcome, [], -1), graded.at, 'unscored'),
+    attempts: state.attempts.map((saved) => saved.id === attemptId ? { ...saved, outcome: 'unscored' as const, focus: undefined, recall: undefined, predicted: undefined } : saved),
+    accepted: { ...state.accepted, [cardId]: known.includes(variant) ? known : [...known, variant].slice(-8) },
+  };
+}
+
+/** Una elección en «Contrastes»: mide el par y cuenta para el objetivo del día. */
+export function recordContrast(state: State, id: string, right: boolean, at: number): Partial<State> {
+  const outcome = right ? 'right' : 'wrong';
+  return {
+    ...countAnswer(state, new Date(at)),
+    contrasts: { ...state.contrasts, [id]: updateSkill(state.contrasts[id], outcome, at) },
+    days: logAnswer(state.days, at, outcome),
+  };
+}
+
+/** Un intento en el taller: dos aciertos en días distintos dan el error por resuelto. */
+export function recordWorkshop(state: State, key: string, right: boolean, at: number): Partial<State> {
+  const outcome = right ? 'right' : 'wrong';
+  const stage = state.workshop[key]?.stage ?? 0;
+  // Solo se conservan los errores que siguen en la lista.
+  const alive = new Set(state.mistakes.map(workshopKey));
+  const workshop = Object.fromEntries(Object.entries(state.workshop).filter(([id]) => alive.has(id)));
+  workshop[key] = right
+    ? { stage: Math.min(STAGES, stage + 1), dueAt: at + 2 * 86_400_000 }
+    : { stage, dueAt: at + 10 * 60_000 };
+  return { ...countAnswer(state, new Date(at)), workshop, days: logAnswer(state.days, at, outcome) };
 }
 
 /** Lo que muestran los contadores de palabras: lo de hoy cambia en cada respuesta; «afianzada» exige otro día. */
@@ -141,6 +217,7 @@ export function recordDictation(state: State, exercise: Exercise, attempt: Attem
     ...countAnswer(state, new Date(attempt.at)),
     seen: state.seen.includes(key) ? state.seen : [...state.seen, key],
     attempts: [attempt, ...state.attempts].slice(0, 250),
+    days: logAnswer(state.days, attempt.at, attempt.outcome),
     listening: attempt.outcome === 'unscored' ? state.listening : updateHeard(state.listening, {
       id: exercise.id, topicId: exercise.topicId, patternId: exercise.patternId, en: exercise.en[0], pastRead: exercise.pastRead,
     }, attempt.outcome, attempt.at),
@@ -155,6 +232,7 @@ export function recordExam(state: State, attempt: Attempt, blank = false): Parti
   return {
     ...countAnswer(state, new Date(attempt.at)),
     attempts: [attempt, ...state.attempts].slice(0, 250),
+    days: logAnswer(state.days, attempt.at, attempt.outcome),
     skills: { ...state.skills, [attempt.topicId]: updateSkill(state.skills[attempt.topicId], attempt.outcome, attempt.at) },
     directionSkills: { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], attempt.outcome, attempt.at) },
   };

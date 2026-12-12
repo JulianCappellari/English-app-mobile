@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { SITUATIONS } from '../content/situations';
 import { Practice } from './Practice';
 import { Icon } from './icons';
+import { useBack } from './back';
 
 const GROUPS = ['Viaje a Londres', 'Situaciones'] as const;
 
 /** Lista de situaciones reales; cada una abre su introducción. */
 export function ConversationHub({ onExit }: { onExit: () => void }) {
   const [topicId, setTopicId] = useState<string | null>(null);
-  if (topicId) return <Practice session={{ mode: 'topic', topicId }} onExit={() => { setTopicId(null); window.scrollTo(0, 0); }} />;
+  const close = () => { setTopicId(null); window.scrollTo(0, 0); };
+  useBack(!!topicId, close);
+  if (topicId) return <Practice session={{ mode: 'topic', topicId }} onExit={close} />;
   return (
     <main className="screen">
       <header className="bar">

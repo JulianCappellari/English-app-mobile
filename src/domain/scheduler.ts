@@ -1,4 +1,5 @@
 import type { Rng } from './rng';
+import { firstReview, nextMemory, retrievability, type Grade, type Memory } from './fsrs';
 import type { IssueType } from './correct';
 import type { Direction } from './types';
 
@@ -16,7 +17,13 @@ export interface Retry {
   dueAt?: number;
   stage?: number;
 }
-export interface WordCard { ease: number; interval: number; reps: number; due: number }
+export interface WordCard {
+  ease: number; interval: number; reps: number; due: number;
+  /** Memoria según FSRS. Las tarjetas anteriores no la traen y se estima de su plazo. */
+  stability?: number; difficulty?: number; last?: number;
+  /** Veces que no salió. */
+  lapses?: number;
+}
 
 export type Outcome = 'right' | 'close' | 'wrong';
 const DECAY = 0.92;
@@ -86,15 +93,34 @@ export function updateRetries(queue: Retry[], target: Retry, outcome: Outcome, a
   return [...others, { ...target, stage, after: Number.MAX_SAFE_INTEGER, dueAt: now + (stage === 1 ? 3 : 7) * DAY }];
 }
 
-/** Repetición espaciada (variante de SM-2) para palabras sueltas. */
+const memoryOf = (card: WordCard): Memory & { last: number } => ({
+  stability: card.stability ?? Math.max(card.interval, 0.5),
+  difficulty: card.difficulty ?? Math.min(10, Math.max(1, 5 + (2.5 - card.ease) * 3)),
+  last: card.last ?? card.due - card.interval * DAY,
+});
+
+/** Probabilidad que FSRS le daba a recordar esta tarjeta en este momento. */
+export function expectedRecall(card: WordCard, now: number): number {
+  const memory = memoryOf(card);
+  return retrievability((now - memory.last) / DAY, memory.stability);
+}
+
+/** Una palabra que se traba: varios fallos y sin acierto desde el último. */
+export const isStuck = (card: WordCard | undefined) => !!card && (card.lapses ?? 0) >= 4 && card.reps === 0;
+
+/** Repetición espaciada de palabras sueltas con FSRS. Lo que no salió vuelve a los diez minutos. */
 export function reviewWord(card: WordCard | undefined, outcome: Outcome, now: number, pace = 1): WordCard {
   const c = card ?? { ease: 2.5, interval: 0, reps: 0, due: 0 };
-  if (outcome === 'wrong') return { ease: Math.max(1.3, c.ease - 0.2), interval: 0, reps: 0, due: now + 10 * 60_000 };
-  if (outcome === 'close') return { ...c, ease: Math.max(1.3, c.ease - 0.1), due: now + 10 * 60_000 };
-  const ease = Math.min(3, c.ease + 0.05);
-  // El ritmo personal estira o acorta, pero un acierto nunca deja el plazo igual o menor.
-  const interval = c.reps === 0 ? 1 : Math.min(365, Math.max(c.interval + 1, Math.round((c.reps === 1 ? 3 : c.interval * ease) * pace)));
-  return { ease, interval, reps: c.reps + 1, due: now + interval * DAY };
+  const grade: Grade = outcome === 'right' ? 3 : outcome === 'close' ? 2 : 1;
+  const before = card && memoryOf(card);
+  const memory = before ? nextMemory(before, grade, (now - before.last) / DAY) : firstReview(grade);
+  const next = { ...c, ...memory, last: now };
+  const ease = Math.min(3, Math.max(1.3, c.ease + (grade === 3 ? 0.05 : grade === 2 ? -0.1 : -0.2)));
+  if (outcome === 'wrong') return { ...next, ease, interval: 0, reps: 0, lapses: (c.lapses ?? 0) + 1, due: now + 10 * 60_000 };
+  if (outcome === 'close') return { ...next, ease, due: now + 10 * 60_000 };
+  // El primer acierto se confirma al día siguiente; desde ahí el plazo lo marca FSRS. El ritmo personal estira o acorta, pero un acierto nunca deja el plazo igual o menor.
+  const interval = c.reps === 0 ? 1 : Math.min(365, Math.max(c.interval + 1, Math.round(memory.stability * pace)));
+  return { ...next, ease, interval, reps: c.reps + 1, due: now + interval * DAY };
 }
 
 /** Primero lo vencido (más atrasado antes), después palabras nuevas, al final lo más próximo. */

@@ -8,6 +8,7 @@ import { newAttemptId } from '../../services/progress';
 import { loadAi } from '../../services/storage';
 import { useStore } from '../store';
 import { Icon } from '../icons';
+import { useBack } from '../back';
 
 const FIELDS = [
   ['mine', 'Tu traducción al inglés', 'Lo que escribiste. Poné **así** lo que buscaste.'],
@@ -77,6 +78,8 @@ export function Import({ onExit }: { onExit: () => void }) {
     event.preventDefault();
     fill(field, converted);
   }
+
+  useBack(!!candidates && !done, () => setCandidates(null));
 
   if (done) {
     return (

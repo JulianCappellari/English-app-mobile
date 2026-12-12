@@ -2,6 +2,11 @@ import { TOPICS } from '../content/topics';
 import { decodeLab } from '../domain/lab/decode';
 import { emptyLab, type Lab } from '../domain/lab/model';
 import type { IssueType } from '../domain/correct';
+import { ERROR_KINDS, type ErrorKind } from '../domain/errors';
+import { EXAM_MINUTES, type Exam } from '../domain/exam-plan';
+import { MAX_DAYS, type DayLog, type Days } from '../domain/history';
+import { MAX_PAIRS, type Pair } from '../domain/personal-contrasts';
+import type { Solved } from '../domain/workshop';
 import type { Heard, Outcome, Retry, Skill, WordCard } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 import { emptyBank, isPersonalId, readBank, type PersonalBank } from '../domain/personal-bank';
@@ -39,6 +44,10 @@ export interface Attempt {
   guided: boolean;
   review: boolean;
   focus?: IssueType;
+  /** Tipos de error de una traducción. */
+  errors?: ErrorKind[];
+  /** Probabilidad de recordarla que daba el algoritmo antes de contestar. */
+  predicted?: number;
 }
 
 export interface State {
@@ -62,6 +71,15 @@ export interface State {
   /** «Mis dificultades». */
   lab: Lab;
   bank: PersonalBank;
+  days: Days;
+  /** Dominio por estructura gramatical y por par de contrastes. */
+  structures: Record<string, Skill>;
+  contrasts: Record<string, Skill>;
+  exam: Exam | null;
+  /** Errores propios ya trabajados en el taller. */
+  workshop: Record<string, Solved>;
+  /** Pares de palabras del vocabulario que cruzaste. */
+  confused: Pair[];
 }
 
 export const STORAGE_KEY = 'cuaderno.v1';
@@ -70,7 +88,7 @@ export const GOALS = [5, 10, 15, 25, 40];
 export const initialState = (): State => ({
   version: 1, direction: 'en-es', entryMode: 'keyboard', goal: 15, answered: 0, seen: [], skills: {}, directionSkills: {}, retries: [], words: {},
   mistakes: [], attempts: [], listening: [], accepted: {}, streak: { day: '', count: 0 }, today: { day: '', count: 0 },
-  lab: emptyLab(), bank: emptyBank(),
+  lab: emptyLab(), bank: emptyBank(), days: {}, structures: {}, contrasts: {}, exam: null, workshop: {}, confused: [],
 });
 
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -91,7 +109,10 @@ const cue = (x: unknown) => x === undefined || x === 'negation';
 const lineId = (x: unknown) => x === undefined || (isString(x, 20) && /^[a-z0-9]+$/.test(x));
 const isSkill = (x: unknown): x is Skill => isObject(x) && nonnegative(x.hits) && nonnegative(x.misses) && count(x.seen) && timestamp(x.lastAt);
 const isWordCard = (x: unknown): x is WordCard => isObject(x) && nonnegative(x.ease) && x.ease >= 1.3 && x.ease <= 3 &&
-  count(x.interval) && count(x.reps) && timestamp(x.due);
+  count(x.interval) && count(x.reps) && timestamp(x.due) &&
+  (x.stability === undefined || (nonnegative(x.stability) && x.stability > 0)) &&
+  (x.difficulty === undefined || (nonnegative(x.difficulty) && x.difficulty >= 1 && x.difficulty <= 10)) &&
+  (x.last === undefined || timestamp(x.last)) && (x.lapses === undefined || count(x.lapses));
 const isDay = (x: unknown): x is State['today'] => isObject(x) && typeof x.day === 'string' &&
   /^(?:\d{1,4}-(?:[1-9]|1[0-2])-(?:[1-9]|[12]\d|3[01]))?$/.test(x.day) && count(x.count);
 const isRetry = (x: unknown, isTopic: KnownTopic): x is Retry => isObject(x) && isTopic(x.topicId) && pattern(x.patternId, x.topicId) && count(x.after) &&
@@ -107,7 +128,17 @@ const isAttempt = (x: unknown, isTopic: KnownTopic): x is Attempt => isObject(x)
   (x.recall === undefined || (x.recall === true && x.channel === 'word')) &&
   (x.wordId === undefined || (x.channel === 'word' && isString(x.wordId, 140))) &&
   ['wrong', 'close', 'right', 'unscored'].some((outcome) => outcome === x.outcome) && typeof x.guided === 'boolean' &&
-  typeof x.review === 'boolean' && focus(x.focus);
+  typeof x.review === 'boolean' && focus(x.focus) &&
+  (x.errors === undefined || (Array.isArray(x.errors) && x.errors.every(isErrorKind))) &&
+  (x.predicted === undefined || (nonnegative(x.predicted) && x.predicted <= 1));
+const isErrorKind = (x: unknown): x is ErrorKind => ERROR_KINDS.some((kind) => kind === x);
+const isDayLog = (x: unknown): x is DayLog => isObject(x) && count(x.answered) && count(x.right) && count(x.close) && count(x.wrong) &&
+  isObject(x.errors) && Object.entries(x.errors).every(([kind, value]) => isErrorKind(kind) && count(value));
+const isExam = (x: unknown): x is Exam | null => x === null || (isObject(x) && typeof x.date === 'string' &&
+  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(x.date) && EXAM_MINUTES.some((minutes) => minutes === x.minutes));
+const isSlug = (id: string) => /^[a-z0-9-]{1,40}$/.test(id);
+const isSolved = (x: unknown): x is Solved => isObject(x) && count(x.stage) && timestamp(x.dueAt);
+const isPair = (x: unknown): x is Pair => Array.isArray(x) && x.length === 2 && x.every((id) => isString(id, 140) && !!id);
 const isHeard = (x: unknown, isTopic: KnownTopic): x is Heard => isObject(x) && isString(x.id, 40) && !!x.id && isTopic(x.topicId) &&
   pattern(x.patternId, x.topicId) && isString(x.en, 600) && !!x.en && (x.pastRead === undefined || typeof x.pastRead === 'boolean') &&
   count(x.stage) && x.stage <= 2 && timestamp(x.dueAt);
@@ -116,6 +147,11 @@ const isSeen = (x: unknown): x is string => typeof x === 'string' &&
   ((x.length <= 36 && /^(?:(?:en-es|es-en|dictation):[a-z0-9]+:)?[a-z0-9]+$/.test(x)) ||
   (/^(?:en-es|es-en):mi-/.test(x) && isPersonalId(x.slice(6))));
 const COURSE_TOPICS = new Set(TOPICS.map(({ id }) => id));
+const isWordKey = (id: string) => (/^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.test(id) && id.length <= 140) ||
+  (/(?:^mi-).+:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6)));
+
+/** Campos que los respaldos anteriores no traen. */
+const ADDED_LATER = new Set<keyof State>(['attempts', 'listening', 'directionSkills', 'entryMode', 'days', 'structures', 'contrasts', 'exam', 'workshop', 'confused']);
 
 function decode(raw: unknown, strict: boolean): State {
   const base = initialState();
@@ -140,7 +176,7 @@ function decode(raw: unknown, strict: boolean): State {
   const scalar = <T>(key: keyof State, valid: (value: unknown) => value is T, fallback: T): T => {
     const value = raw[key];
     if (valid(value)) return value;
-    if (value !== undefined || (key !== 'attempts' && key !== 'listening' && key !== 'directionSkills' && key !== 'entryMode')) invalid(key);
+    if (value !== undefined || !ADDED_LATER.has(key)) invalid(key);
     return fallback;
   };
   const list = <T>(key: keyof State, valid: (value: unknown) => value is T): T[] => {
@@ -173,18 +209,23 @@ function decode(raw: unknown, strict: boolean): State {
     skills: map('skills', isSkill, isTopic),
     directionSkills: map('directionSkills', isSkill, directionSkill),
     retries: list('retries', (value): value is Retry => isRetry(value, isTopic)),
-    words: map('words', isWordCard, (id) => (/^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.test(id) && id.length <= 140) ||
-      (/(?:^mi-).+:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6)))),
+    words: map('words', isWordCard, isWordKey),
     attempts: list('attempts', (value): value is Attempt => isAttempt(value, isTopic)).slice(0, 250),
     mistakes: list('mistakes', (value): value is Mistake => isMistake(value, isTopic)).slice(0, 40),
     listening: list('listening', (value): value is Heard => isHeard(value, isTopic)).slice(-20),
     accepted: map('accepted', isAccepted, (id) => /^[a-z0-9]+:(?:es-en|en-es)$/.test(id) ||
-      (/:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6)))),
+      (/:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6))) || isWordKey(id)),
     streak: scalar('streak', isDay, base.streak),
     today: scalar('today', isDay, base.today),
     // Los respaldos anteriores no lo traen.
     lab: raw.lab === undefined ? base.lab : decodeLab(raw.lab, () => invalid('lab')),
     bank: parsed.bank,
+    days: Object.fromEntries(Object.entries(map('days', isDayLog, (id) => /^\d{4}-\d\d-\d\d$/.test(id))).sort().slice(-MAX_DAYS)),
+    structures: map('structures', isSkill, isSlug),
+    contrasts: map('contrasts', isSkill, isSlug),
+    exam: scalar('exam', isExam, null),
+    workshop: map('workshop', isSolved, (id) => id.length > 0 && id.length <= 80),
+    confused: list('confused', isPair).slice(0, MAX_PAIRS),
   };
 }
 
@@ -192,11 +233,48 @@ function decode(raw: unknown, strict: boolean): State {
 export const sanitize = (raw: unknown): State => decode(raw, false);
 export const parseBackup = (raw: unknown): State => decode(raw, true);
 
-export function load(): State {
+export const RESCUE_KEY = STORAGE_KEY + '.rescate';
+
+/** Antes de que un guardado pise datos que no se pudieron leer enteros, se conserva una copia tal cual. */
+function rescue(raw: string) {
   try {
-    return sanitize(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
+    if (!localStorage.getItem(RESCUE_KEY)) localStorage.setItem(RESCUE_KEY, raw);
   } catch {
+    // Sin espacio no hay copia; la app sigue funcionando.
+  }
+}
+
+export function load(): State {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return initialState();
+    const data: unknown = JSON.parse(raw);
+    try {
+      return parseBackup(data);
+    } catch {
+      rescue(raw);
+      return sanitize(data);
+    }
+  } catch {
+    if (raw !== null) rescue(raw);
     return initialState();
+  }
+}
+
+export function rescued(): string | null {
+  try {
+    return localStorage.getItem(RESCUE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function discardRescued() {
+  try {
+    localStorage.removeItem(RESCUE_KEY);
+  } catch {
+    // Nada que hacer: la copia queda.
   }
 }
 

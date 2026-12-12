@@ -51,6 +51,13 @@ const TITLES = { perfect: '¡Perfecto!', good: 'Muy bien', close: 'Casi', wrong:
 export function RedPen({ correction }: { correction: Correction }) {
   // Sin respuesta no hay nada que marcar: alcanza con mostrar el modelo.
   if (correction.tokens.every((t) => t.text === '___')) return <h2 className="verdict wrong">A repasar</h2>;
+  // Si no coincide ni una palabra, marcar una por una confunde más de lo que enseña.
+  if (correction.verdict === 'wrong' && correction.tokens.length > 2 && correction.tokens.every((t) => t.status === 'bad')) {
+    return <>
+      <h2 className="verdict wrong">{TITLES.wrong}</h2>
+      <p>Tu respuesta dice otra cosa. Compará con la respuesta modelo.</p>
+    </>;
+  }
   const issues = [...correction.issues].sort((a, b) => Number(b.type === 'meaning') - Number(a.type === 'meaning'));
   const main = issues.slice(0, 4);
   const remaining = issues.slice(4);

@@ -1,12 +1,18 @@
 // Funciona sin conexión: red primero para la página, caché primero para los archivos con hash.
-const CACHE = 'cuaderno-v4';
+const CACHE = 'cuaderno-v5';
 
 async function cachePage(cache, request, response) {
   const html = await response.clone().text();
   const assets = [...new Set([...html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map((match) => match[1]))];
   const missing = await Promise.all(assets.map(async (asset) => (await cache.match(asset, { ignoreVary: true })) ? null : asset));
-  await cache.addAll(missing.filter(Boolean));
+  const fresh = missing.filter(Boolean);
+  await cache.addAll(fresh);
   await cache.put(request, response.clone());
+  // Con un código nuevo, los archivos de la publicación anterior ya no se usan.
+  if (fresh.some((asset) => asset.endsWith('.js'))) {
+    const used = new Set(assets.map((asset) => new URL(asset, self.registration.scope).href));
+    for (const entry of await cache.keys()) if (entry.url.includes('/assets/') && !used.has(entry.url)) await cache.delete(entry);
+  }
 }
 
 self.addEventListener('install', (event) => {

@@ -1,4 +1,6 @@
 // Variantes igual de válidas que el modelo, y el inglés modelo con las contracciones que se usan al hablar.
+import { ACTIVITIES } from './lexicon';
+import * as morph from './morph-en';
 
 const CONTRACT: [RegExp, string][] = [
   [/\b([Dd]o|[Dd]oes|[Dd]id|[Ii]s|[Aa]re|[Ww]as|[Ww]ere|[Hh]ave|[Hh]as|[Hh]ad|[Ww]ould|[Ss]hould|[Cc]ould|[Mm]ust) not\b/g, "$1n't"],
@@ -22,8 +24,22 @@ const SUBJUNCTIVE_SE: Record<string, string> = {
 
 const apply = (list: string[], change: (s: string) => string[]) => [...list, ...list.flatMap(change)];
 
+// Con start, begin y continue, «to + verbo» y «-ing» significan lo mismo. Con like o stop no siempre.
+const EITHER = 'starts?|started|begins?|began|begun|continues?|continued';
+let gerunds: Map<string, string> | undefined;
+function verbPatterns(sentence: string): string[] {
+  gerunds ??= new Map([...new Set([...morph.IRREGULAR_VERBS, ...ACTIVITIES.map((a) => a.verb.split(' ')[0]),
+    'rain', 'snow', 'cry', 'laugh', 'talk', 'walk', 'work', 'study', 'play', 'watch', 'cook', 'learn', 'live', 'use', 'feel', 'look'])]
+    .filter((verb) => verb !== 'be').map((verb) => [morph.ing(verb), verb]));
+  const toIng = sentence.replace(new RegExp(`\\b(${EITHER}) to ([a-z]+)\\b`, 'gi'), (whole, lead: string, verb: string) =>
+    gerunds!.get(morph.ing(verb)) === verb ? `${lead} ${morph.ing(verb)}` : whole);
+  const toInfinitive = sentence.replace(new RegExp(`\\b(${EITHER}) ([a-z]+ing)\\b`, 'gi'), (whole, lead: string, form: string) =>
+    gerunds!.has(form) ? `${lead} to ${gerunds!.get(form)}` : whole);
+  return [toIng, toInfinitive].filter((next) => next !== sentence);
+}
+
 export function englishVariants(topicId: string, list: string[]): string[] {
-  let out = apply(list, swapClauses);
+  let out = apply(apply(list, swapClauses), verbPatterns);
   // might y may significan lo mismo como posibilidad (11B).
   if (topicId === 'g11b') out = apply(out, (s) => (/\bmight\b/.test(s) ? [s.replace(/\bmight\b/g, 'may')] : /\bmay\b/.test(s) ? [s.replace(/\bmay\b/g, 'might')] : []));
   // Con if se puede usar were para todas las personas (9A).

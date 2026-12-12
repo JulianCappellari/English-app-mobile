@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { classify } from '../domain/errors';
 import { situationById, type Line } from '../content/situations';
 import { lineExercise } from '../domain/bank';
 import { correct, type Correction } from '../domain/correct';
@@ -82,12 +83,24 @@ function Reply({ topicId, line, onDone }: { topicId: string; line: Line; onDone:
   const [first, setFirst] = useState<Checked | null>(null);
   const [skipped, setSkipped] = useState(false);
   const feedback = useRef<HTMLDivElement>(null);
+  const recorded = useRef(false);
+  const leave = useRef<(closing?: boolean) => void>(() => {});
   const accepted = [...exercise.en, ...(state.accepted[exercise.id + ':es-en'] ?? [])];
   const revealed = !!checked || skipped;
 
   useEffect(() => {
     if (revealed) feedback.current?.focus();
   }, [revealed]);
+  // Salir con una respuesta ya corregida la registra igual que «Seguir».
+  useEffect(() => {
+    // Cerrar la app no desmonta nada: hay que escuchar la salida de la página.
+    const closing = (event: PageTransitionEvent) => { if (!event.persisted) leave.current(true); };
+    window.addEventListener('pagehide', closing);
+    return () => {
+      window.removeEventListener('pagehide', closing);
+      leave.current();
+    };
+  }, []);
 
   function check() {
     const answer = text.trim();
@@ -97,30 +110,37 @@ function Reply({ topicId, line, onDone }: { topicId: string; line: Line; onDone:
     setFirst((previous) => previous ?? result);
   }
 
-  function finish(personal = false) {
-    const answer = checked?.answer ?? '';
+  function finish(personal = false, closing = false) {
+    if (recorded.current) return;
+    recorded.current = true;
+    const last = checked ?? first;
+    const answer = last?.answer ?? '';
     const retried = !!first && first.answer !== answer;
-    const raw = checked ? toOutcome(checked.correction) : 'wrong';
+    const raw = last ? toOutcome(last.correction) : 'wrong';
     const outcome = personal ? 'unscored' : retried && raw === 'right' ? 'close' : raw;
     const at = Date.now();
     const clean = !personal && outcome === 'right';
     const event: PracticeEvent = {
       exercise, direction: 'es-en', marks: [], clean,
-      answers: personal ? [] : [first, checked].filter((entry, i, all): entry is Checked => !!entry && all.findIndex((other) => other?.answer === entry.answer) === i)
+      answers: personal ? [] : [first, last].filter((entry, i, all): entry is Checked => !!entry && all.findIndex((other) => other?.answer === entry.answer) === i)
         .map((entry) => ({ text: entry.answer, references: exercise.en })),
     };
+    const errors = [...new Set(personal ? [] : [first, last].flatMap((entry) => entry ? classify(entry.correction, 'en') : []))];
     void update((latest) => ({ lab: recordPractice(latest.lab, event, id, at), ...recordTranslation(latest, {
       exercise,
       answer: answer || '(no la supe)',
-      best: checked?.correction.best || exercise.en[0],
+      best: last?.correction.best || exercise.en[0],
       personalVariant: personal,
       attempt: {
         id, at, topicId, direction: 'es-en', outcome, guided: retried, review: false, channel: 'keyboard',
-        focus: first?.correction.issues[0]?.type,
+        focus: first?.correction.issues[0]?.type, errors,
       },
-    }) }));
+    }) }), false, closing);
     onDone(answer || '—', clean);
   }
+  leave.current = (closing) => {
+    if (first || skipped) finish(false, closing);
+  };
 
   return (
     <section className="card prompt">

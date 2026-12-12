@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { catalogTopic, catalogTopics, catalogWords } from '../domain/catalog';
 import type { Step } from '../domain/coach';
+import { ERROR_LABELS } from '../domain/errors';
+import { daysLeft, EXAM_MINUTES, examPlan, type BlockKind } from '../domain/exam-plan';
+import { errorTrends, recentDays } from '../domain/history';
+import { isDue } from '../domain/lab/model';
+import { reviewLimit, sameDay, spread } from '../domain/load';
+import { workshopTasks } from '../domain/workshop';
 import { ENOUGH_RECALLS, recallPace, retention, type Skill } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 import { canReview } from '../services/practice-plan';
 import { DICTATION_LEVELS, dictationLevel } from '../domain/coach';
 import { reviewForMistake, skillKey, wordStats } from '../services/progress';
 import { studyAdvice } from '../services/study-advice';
-import { currentStreak, dayKey, GOALS, initialState, loadAi, MODELS, parseBackup, saveAi, type State } from '../services/storage';
+import { currentStreak, dayKey, discardRescued, GOALS, initialState, loadAi, MODELS, parseBackup, rescued, saveAi, type State } from '../services/storage';
 import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
 import { Icon } from './icons';
@@ -122,6 +128,22 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
         </button>
       )}
 
+      {state.exam && <ExamCard start={start} openWords={openWords} now={clock} />}
+
+      {!!workshopTasks(state.mistakes, state.workshop, clock, 1).length && (
+        <button type="button" className="action" onClick={() => start({ mode: 'workshop' })}>
+          <Icon name="pen" size={26} />
+          <span>Taller de errores<small>Con las frases que te salieron mal</small></span>
+          <Icon name="chevron" size={18} />
+        </button>
+      )}
+
+      <button type="button" className="action" onClick={() => start({ mode: 'contrasts' })}>
+        <Icon name="repeat" size={26} />
+        <span>Contrastes<small>since o for, make o do y los que cruzás vos</small></span>
+        <Icon name="chevron" size={18} />
+      </button>
+
       <button type="button" className="action" onClick={() => start({ mode: 'conversation' })}>
         <Icon name="chat" size={26} />
         <span>
@@ -185,6 +207,46 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
   );
 }
 
+const BLOCKS: Record<BlockKind, string> = {
+  errors: 'errores para repasar', difficulties: 'dificultades', words: 'palabras', sentences: 'frases',
+};
+
+function ExamCard({ start, openWords, now }: { start: (s: Session) => void; openWords: (direction: Direction) => void; now: number }) {
+  const { state } = useStore();
+  const exam = state.exam!;
+  const left = daysLeft(exam.date, now);
+  if (left < 0) return null;
+  const direction: Direction = state.direction === 'mixed' ? 'es-en' : state.direction;
+  const words = catalogWords(state.bank).filter(({ id }) => (state.words[`${id}:${direction}`]?.due ?? Infinity) <= now).length;
+  const unpractised = catalogTopics(state.bank).filter(({ id }) => !state.skills[id]).length;
+  const plan = examPlan(exam, {
+    errors: state.retries.filter((target) => canReview(target, state.bank) && target.dueAt !== undefined && target.dueAt <= now).length,
+    difficulties: spread(state.lab.items.filter((item) => isDue(item, now)).length,
+      state.lab.items.filter((item) => item.srs.lastAt && sameDay(item.srs.lastAt, now)).length, reviewLimit(state.goal)).today,
+    words,
+  }, unpractised, now);
+  const open = (kind: BlockKind) => {
+    if (kind === 'words') openWords(direction);
+    else if (kind === 'errors') start({ mode: 'review' });
+    else if (kind === 'difficulties') start({ mode: 'lab', kind: 'smart' });
+    else start({ mode: 'mix' });
+  };
+  return (
+    <section className="card">
+      <h2>{left === 0 ? 'Hoy es el examen' : `Faltan ${left} ${left === 1 ? 'día' : 'días'} para el examen`}</h2>
+      <p className="muted small">Plan de hoy, {exam.minutes} minutos (tiempos estimados):</p>
+      {plan.blocks.map((block) => (
+        <button key={block.kind} type="button" className="row-link" onClick={() => open(block.kind)}>
+          <span>{block.count} {BLOCKS[block.kind]} · {block.minutes} min</span>
+          <Icon name="chevron" size={18} />
+        </button>
+      ))}
+      {!!plan.topicsPerDay && <p className="muted small">Quedan {unpractised} temas sin practicar: unos {plan.topicsPerDay} por día para verlos antes de la última semana.</p>}
+      {left <= 14 && <button type="button" className="chip" onClick={() => start({ mode: 'exam' })}>Hacer un simulacro</button>}
+    </section>
+  );
+}
+
 export function Progress({ start }: { start: (s: Session) => void }) {
   const { state } = useStore();
   const [direction, setDirection] = useState<'all' | 'en-es' | 'es-en'>('all');
@@ -197,6 +259,11 @@ export function Progress({ start }: { start: (s: Session) => void }) {
     .map(([id, label]) => ({ label, ...wordStats(state, vocabulary, id, Date.now()) }))
     .filter((entry) => entry.seen);
   const memory = recallPace(state.attempts);
+  const errors = errorTrends(state.days, Date.now());
+  const history = recentDays(state.days);
+  const tested = state.attempts.filter((attempt) => attempt.predicted !== undefined && attempt.outcome !== 'unscored');
+  const expected = Math.round(tested.reduce((sum, attempt) => sum + attempt.predicted!, 0) / (tested.length || 1) * 100);
+  const got = Math.round(tested.filter((attempt) => attempt.outcome === 'right').length / (tested.length || 1) * 100);
   return (
     <main className="screen">
       <header className="title">
@@ -212,7 +279,25 @@ export function Progress({ start }: { start: (s: Session) => void }) {
         <p className="muted small">{memory.tests < ENOUGH_RECALLS
           ? `Para ajustar los plazos a tu memoria hacen falta ${ENOUGH_RECALLS} repasos a tiempo. Van ${memory.tests}.`
           : `Recordaste ${memory.right} de ${memory.tests} repasos a tiempo: ${memory.pace < 1 ? 'las palabras vuelven antes' : memory.pace > 1 ? 'los plazos se alargan' : 'los plazos quedan como están'}.`}</p>
+        {tested.length >= ENOUGH_RECALLS && <p className="muted small">El algoritmo esperaba que recordaras el {expected}% y recordaste el {got}%.</p>}
       </section>}
+      {!!errors.trends.length && <section className="card">
+        <h2>Tus errores repetidos</h2>
+        <p className="muted small">Traducciones de los últimos 14 días. Se clasifican con reglas: puede haber fallos.</p>
+        <ul className="notes">{errors.trends.map((trend) => <li key={trend.kind}>
+          <b>{ERROR_LABELS[trend.kind]}</b>: {trend.count} {trend.count === 1 ? 'vez' : 'veces'}
+          {errors.comparable && <span className="muted"> · {trend.now < trend.before ? 'menos' : trend.now > trend.before ? 'más' : 'igual'} que las dos semanas anteriores</span>}
+        </li>)}</ul>
+      </section>}
+      {!!history.length && <details className="card group">
+        <summary>Historial por día<span className="aside">{history.length} {history.length === 1 ? 'día' : 'días'}</span></summary>
+        <table className="history">
+          <thead><tr><th>Día</th><th>Respuestas</th><th>Bien</th><th>Casi</th><th>Mal</th></tr></thead>
+          <tbody>{history.map((day) => <tr key={day.day}>
+            <td>{day.day.slice(8)}/{day.day.slice(5, 7)}</td><td>{day.answered}</td><td>{day.right}</td><td>{day.close}</td><td>{day.wrong}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
       {!!reviewed.length && (
         <section className="card">
           <h2>Repasos sin pistas</h2>
@@ -280,6 +365,7 @@ export function Settings() {
   const [saving, setSaving] = useState(false);
   const [offlineReady, setOfflineReady] = useState(() => !!navigator.serviceWorker?.controller);
   const importVersion = useRef(0);
+  const [rescue, setRescue] = useState(rescued);
 
   useEffect(() => {
     const worker = navigator.serviceWorker;
@@ -295,11 +381,12 @@ export function Settings() {
     if (!saveAi(next)) setMessage('No se pudo guardar la configuración de IA.');
   };
 
-  function exportData() {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'cuaderno-respaldo.json' });
+  function download(content: string, name: string) {
+    const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
     a.click();
-    URL.revokeObjectURL(url);
+    // Algunos teléfonos empiezan la descarga un instante después del clic.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function importData(file?: File) {
@@ -364,6 +451,27 @@ export function Settings() {
       </section>
 
       <section className="card">
+        <h2>Examen</h2>
+        <label className="field">
+          Fecha del examen
+          <input type="date" value={state.exam?.date ?? ''} onChange={(e) => {
+            const date = e.target.value;
+            void update((latest) => ({ exam: date ? { date, minutes: latest.exam?.minutes ?? 20 } : null }));
+          }} />
+        </label>
+        {state.exam && <label className="field">
+          Minutos por día
+          <select value={state.exam.minutes} onChange={(e) => {
+            const minutes = Number(e.target.value);
+            void update((latest) => ({ exam: latest.exam && { ...latest.exam, minutes } }));
+          }}>
+            {EXAM_MINUTES.map((n) => <option key={n} value={n}>{n} minutos</option>)}
+          </select>
+        </label>}
+        <p className="muted small">Con la fecha cargada, Hoy te muestra qué hacer cada día.</p>
+      </section>
+
+      <section className="card">
         <h2>Profesor con IA (opcional)</h2>
         <p className="small">Con una clave de la API de Claude, la app entiende traducciones libres y lee tu letra. Cada corrección se cobra en tu cuenta de la API.</p>
         <label className="field">
@@ -401,7 +509,14 @@ export function Settings() {
       <section className="card">
         <h2>Tus datos</h2>
         <p className="muted small">{offlineReady ? 'Práctica local disponible sin conexión.' : 'La práctica sin conexión estará lista cuando se cargue la versión instalada.'}</p>
-        <button type="button" className="secondary" onClick={exportData}>Exportar respaldo</button>
+        <button type="button" className="secondary" onClick={() => download(JSON.stringify(state), 'cuaderno-respaldo.json')}>Exportar respaldo</button>
+        {rescue && <div className="card">
+          <p>Se guardó una copia de datos que la app no pudo leer por completo. Descargala antes de descartarla.</p>
+          <div className="row">
+            <button type="button" className="secondary" onClick={() => download(rescue, 'cuaderno-rescate.json')}>Descargar copia</button>
+            <button type="button" className="secondary danger" onClick={() => { discardRescued(); setRescue(null); }}>Descartar copia</button>
+          </div>
+        </div>}
         <label className="field">
           Restaurar respaldo
           <input type="file" disabled={saving} accept="application/json" onChange={(e) => {

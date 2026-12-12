@@ -35,7 +35,7 @@ const SYNONYMS: Record<Lang, Record<string, string>> = {
   en: {
     mom: 'mum', television: 'tv', mobile: 'phone', apartment: 'flat', movie: 'film', soccer: 'football', neighbor: 'neighbour',
     favorite: 'favourite', color: 'colour', harbor: 'harbour', practise: 'practise', practice: 'practise', math: 'maths',
-    pants: 'trousers', vacation: 'holiday', learned: 'learnt', father: 'dad', mother: 'mum', grandma: 'grandmother', granny: 'grandmother', grandpa: 'grandfather', grandad: 'grandfather',
+    hoover: 'vacuum', hoovers: 'vacuums', hoovered: 'vacuumed', hoovering: 'vacuuming', pants: 'trousers', vacation: 'holiday', learned: 'learnt', father: 'dad', mother: 'mum', grandma: 'grandmother', granny: 'grandmother', grandpa: 'grandfather', grandad: 'grandfather',
     neighbors: 'neighbours', neighborhood: 'neighbourhood', colors: 'colours', center: 'centre', theater: 'theatre', traveling: 'travelling', traveled: 'travelled',
     canceled: 'cancelled', organize: 'organise', organizes: 'organises', organized: 'organised', organizing: 'organising', realize: 'realise', realized: 'realised', favorites: 'favourites',
   },
@@ -107,11 +107,16 @@ function comparisonText(text: string, lang: Lang): string {
     return normalized.replace(/^(ayer|mañana|anoche|hoy|la semana pasada|la semana que viene) (.+)$/,
       (whole, time: string, clause: string) => /\b(?:y|o|pero|aunque|si|cuando|porque|mientras|que)\b/.test(clause) ? whole : `${clause} ${time}`);
   }
-  return text.replace(/^(yesterday|last (?:week|month|night|year)) (.+)$/, '$2 $1');
+  return text.replace(/^(yesterday|tomorrow|today|tonight|(?:last|next) (?:week|month|night|year)) (.+)$/,
+    (whole, time: string, clause: string) => /\b(?:and|or|but|if|when|because|while)\b/.test(clause) ? whole : `${clause} ${time}`);
 }
 
 /** "one" como pronombre ("the last one") no es el número 1. */
 const ONE_PRONOUN_AFTER = new Set(['this', 'that', 'the', 'which', 'another', 'other', 'last', 'next', 'first', 'second', 'third', 'previous', 'new', 'old', 'big', 'small', 'good', 'bad', 'better', 'best', 'same', 'right', 'wrong', 'red', 'blue', 'green', 'black', 'white', 'little', 'young', 'only', 'whole']);
+
+/** Sinónimos que además cambian el artículo: «a flat» y «an apartment» dicen lo mismo. */
+const ARTICLE_SWAP = new Set(['apartment', 'flat']);
+const vowelStart = (word: string) => /^[aeiou]/.test(word);
 
 /** Cada palabra normalizada junto a cómo la escribió la persona (para mostrarla tal cual). */
 function tokenPairs(text: string, lang: Lang): { norm: string; shown: string }[] {
@@ -120,7 +125,10 @@ function tokenPairs(text: string, lang: Lang): { norm: string; shown: string }[]
     const pronoun = lang === 'en' && t === 'one' && ONE_PRONOUN_AFTER.has(raw[i - 1]);
     const number = pronoun ? -1 : (lang === 'en' ? NUMBERS_EN : NUMBERS_ES).indexOf(t);
     const norm = number >= 0 ? String(number) : Object.hasOwn(SYNONYMS[lang], t) ? SYNONYMS[lang][t] : t;
-    return { norm, shown: t };
+    const next = raw[i + 1];
+    // Sólo se iguala el artículo bien puesto: «a apartment» sigue siendo un error.
+    const article = lang === 'en' && ARTICLE_SWAP.has(next) && t === (vowelStart(next) ? 'an' : 'a');
+    return { norm: article ? 'a(n)' : norm, shown: t };
   });
 }
 
@@ -341,11 +349,27 @@ function describe(op: Op, lang: Lang): Issue | null {
   }
 }
 
+const CONJUNCTIONS = new Set(['and', 'or', 'y', 'e', 'o', 'u']);
+
+/** Dos palabras que se cambiaron el lugar a distancia («the man bit the dog»): se invierte el sentido. */
+function exchanged(got: string[], expected: string[]): [string, string] | null {
+  if (got.length !== expected.length) return null;
+  const moved = got.flatMap((word, i) => word === expected[i] ? [] : [i]);
+  const [i, j] = moved;
+  if (moved.length !== 2 || j - i < 2 || got[i] !== expected[j] || got[j] !== expected[i]) return null;
+  // «Tom and Ann» y «Ann and Tom» dicen lo mismo.
+  if (j - i === 2 && CONJUNCTIONS.has(got[i + 1])) return null;
+  return [got[i], got[j]];
+}
+
 export function correct(answer: string, accepted: string[], lang: Lang, tip?: string, exactWording = false): Correction {
   const versions = (text: string, bare = false) => lang === 'en' && !exactWording ? expandContractions(text, bare) : [text];
   const pairs = (text: string) => exactWording ? clean(text).replace(/[’‘]/g, "'").split(' ').filter(Boolean).map((t) => ({ norm: t, shown: t })) : tokenPairs(text, lang);
   const words = (text: string) => pairs(text).map((pair) => pair.norm);
-  const readings = versions(answer, true);
+  // «I have got» dice lo mismo que «I have»: se prueba también sin «got».
+  const readings = lang === 'en' && !exactWording
+    ? [...new Set(versions(answer, true).flatMap((text) => [text, text.replace(/\b(have|has) got\b/g, '$1')]))]
+    : versions(answer, true);
   let bestOps: Op[] = [], bestRef = accepted[0], bestCost = Infinity;
   let bestAnswerWords: string[] = [], bestRefWords: string[] = [];
   let bestShown = { got: new Map<string, string>(), expected: new Map<string, string>() };
@@ -376,8 +400,13 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
   const negationScope = (words: string[]) => words.flatMap((word, i) =>
     NEGATION[lang].has(word) ? [`${word} ${words[i + 1] ?? ''}`] : []).sort().join('|');
   const onlyOrder = bestCost > 0.5 && given === wanted && negationScope(bestAnswerWords) === negationScope(bestRefWords);
-  const meaningChanged = !onlyOrder && issues.some((issue) => issue.type === 'meaning');
-  if (onlyOrder) issues.splice(0, issues.length, { type: 'order', message: 'Están todas las palabras, pero en otro orden.' });
+  const roles = onlyOrder ? exchanged(bestAnswerWords, bestRefWords) : null;
+  const meaningChanged = !!roles || (!onlyOrder && issues.some((issue) => issue.type === 'meaning'));
+  if (onlyOrder) {
+    issues.splice(0, issues.length, { type: 'order', message: roles
+      ? `Cambiaste quién hace qué: «${bestShown.got.get(roles[0]) ?? roles[0]}» y «${bestShown.got.get(roles[1]) ?? roles[1]}» están al revés.`
+      : 'Están todas las palabras, pero en otro orden.' });
+  }
 
   const empty = !clean(answer);
   const score = empty ? 0 : Math.max(0, 1 - bestCost / Math.max(bestRefWords.length, 1));
@@ -385,7 +414,10 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
   const verdict = empty || meaningChanged ? 'wrong' : !issues.length ? 'perfect' : minorOnly ? 'good' : onlyOrder || score >= 0.7 ? 'close' : 'wrong';
 
   const advice: string[] = [];
-  if (lang === 'en') for (const [re, message] of TRAPS) if (re.test(answer.toLowerCase())) advice.push(message);
+  // Lo que también aparece en una respuesta válida no es un error: no se aconseja sobre eso.
+  if (lang === 'en') for (const [re, message] of TRAPS) {
+    if (re.test(answer.toLowerCase()) && !accepted.some((reference) => re.test(reference.toLowerCase()))) advice.push(message);
+  }
   if (tip && verdict !== 'perfect') advice.push(tip);
 
   const tokens: DiffToken[] = bestOps.filter((o) => o.got || o.expected).map((o) => ({

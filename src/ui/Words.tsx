@@ -6,14 +6,16 @@ import { correct, type Correction } from '../domain/correct';
 import { exampleFor } from '../domain/examples';
 import { addFindings, vocabKey, type Finding } from '../domain/lab/model';
 import { seeded } from '../domain/rng';
-import { nextWord } from '../domain/scheduler';
+import { rememberPair } from '../domain/personal-contrasts';
+import { isStuck, nextWord } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 import { creditWord } from '../services/lab';
-import { newAttemptId, recordWord, wordStats } from '../services/progress';
+import { acceptWord, newAttemptId, recordWord, wordStats } from '../services/progress';
 import type { State } from '../services/storage';
 import { Listen, Pronounce, RedPen } from './parts';
 import { BankNotes } from './BankNotes';
 import { useStore } from './store';
+import { Summary } from './Summary';
 import { Icon } from './icons';
 
 const cardKey = (word: Word, direction: Direction) => `${word.id}:${direction}`;
@@ -51,6 +53,11 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
   const [result, setResult] = useState<Correction | null>(null);
   const [saving, setSaving] = useState(false);
   const attemptId = useRef<string | null>(null);
+  // Lo necesario para deshacer la nota si la respuesta valía.
+  const undo = useRef<{ id: string; key: string; answer: string; previous: State['words'][string] | undefined; missed: Finding[] } | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [startedAt] = useState(Date.now);
+  const [ended, setEnded] = useState(false);
   const [confused, setConfused] = useState<{ with: Word; answer: string } | null>(null);
   const [comparing, setComparing] = useState(false);
   // La palabra con la que te cruzaste vuelve un par de tarjetas después, para distinguirlas.
@@ -81,14 +88,17 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
     setConfused(null);
     setText('');
     setResult(null);
+    setAccepted(false);
     attemptId.current = null;
+    undo.current = null;
   };
 
   function check(answer: string) {
     if (attemptId.current) return;
     const id = newAttemptId();
     attemptId.current = id;
-    const r = correct(answer, wordAnswers(word, reverse), reverse ? 'es' : 'en');
+    const own = state.accepted[cardKey(word, direction)] ?? [];
+    const r = correct(answer, [...wordAnswers(word, reverse), ...own], reverse ? 'es' : 'en');
     setResult(r);
     const other = r.verdict === 'perfect' || r.verdict === 'good' ? undefined : confusedWith(answer, word, reverse, words);
     setConfused(other ? { with: other, answer: answer.trim() } : null);
@@ -104,18 +114,38 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         origin: 'ex:word:' + word.id.slice(0, 100), sentence: word.es, confidence: 'high',
       },
     }] : [];
+    undo.current = { id, key: cardKey(word, direction), answer, previous: card, missed };
     // Solo cuenta al producir la palabra en inglés.
     const credit = outcome === 'right' && !reverse;
-    void update((latest) => ({ lab: credit ? creditWord(latest.lab, word, answer, id, at) : addFindings(latest.lab, missed, id, at), ...recordWord(latest, cardKey(word, direction), {
+    void update((latest) => ({ confused: other ? rememberPair(latest.confused, word.id, other.id) : latest.confused, lab: credit ? creditWord(latest.lab, word, answer, id, at) : addFindings(latest.lab, missed, id, at), ...recordWord(latest, cardKey(word, direction), {
       id, at, topicId: word.topicId, direction, outcome, channel: 'word', guided: false, review: !!card,
       focus: r.issues[0]?.type,
     }) })).finally(() => setSaving(false));
   }
 
+  function accept() {
+    const last = undo.current;
+    if (!last || accepted || saving) return;
+    setAccepted(true);
+    setConfused(null);
+    contrast.current = null;
+    setSaving(true);
+    void update((latest) => acceptWord(latest, last.key, last.id, last.answer, last.previous, last.missed))
+      .finally(() => setSaving(false));
+  }
+
+  if (ended && onExit) return <Summary since={startedAt} onClose={onExit} />;
+  const close = () => {
+    if (state.attempts.some((entry) => entry.at >= startedAt)) { setEnded(true); window.scrollTo(0, 0); } else onExit?.();
+  };
+  // Una palabra trabada se practica con un apoyo; al acertarla vuelve a pedirse sin nada.
+  const stuck = !result && isStuck(card);
+  const letters = [...word.en.replace(/[^a-z]/gi, '').toLowerCase()].sort().join(' · ');
+
   return (
     <main className="screen">
       {onExit && <header className="bar">
-        <button type="button" className="icon" onClick={onExit} aria-label="Volver"><Icon name="close" /></button>
+        <button type="button" className="icon" onClick={close} aria-label="Volver"><Icon name="close" /></button>
         <span className="topic">Práctica de vocabulario</span>
       </header>}
       <header className="title">
@@ -156,6 +186,13 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {catalogTopic(state.bank, word.topicId)?.title}</p>
         <h2 className="word" lang={reverse ? 'en' : 'es'}>{reverse ? word.en : word.es}</h2>
         {reverse && <Listen text={word.en} />}
+        {stuck && <div className="support">
+          <p className="muted small">Esta se te está trabando. {reverse ? 'Mirala en una frase.' : 'Escuchala o mirá sus letras.'}</p>
+          {reverse ? example && <p lang="en">{example.en}</p> : <>
+            <p>Letras: {letters}</p>
+            <Listen text={word.en} />
+          </>}
+        </div>}
       </section>
 
       {!result && !stats.learned && <p className="muted small">Una palabra queda afianzada cuando la acertás dos veces, con un día o más entre una y otra.</p>}
@@ -179,19 +216,22 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         )}
         {result && (
           <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
-            <RedPen correction={result} />
+            {accepted ? <p className="card" role="status">Guardada como respuesta válida. Este intento queda sin nota.</p> : <RedPen correction={result} />}
             {confused && <div className="card"><p>{reverse
               ? <>«{confused.answer}» corresponde a <b lang="en">{confused.with.en}</b>, no a <b lang="en">{word.en}</b>.</>
               : <><b lang="en">{confused.with.en}</b> existe, pero es «{confused.with.es}».</>}</p></div>}
             <section className="card">
               <p className="model"><span lang="en">{word.en}</span> — {word.es}</p>
-              {card && <p className="muted small">{returns(card.due - now)}</p>}
+              {card && !accepted && <p className="muted small">{returns(card.due - now)}</p>}
               {word.note && <ul className="tips"><li>{word.note}</li></ul>}
               {example && <div><p lang="en">{example.en}</p><p className="muted small">{example.es}</p></div>}
             </section>
             {word.personal && <BankNotes notes={word.personal} direction={direction}
               answer={result.verdict === 'wrong' || result.verdict === 'close' ? text : undefined} />}
             <Pronounce text={word.en} guide={word.personal?.pronunciation} />
+            {!accepted && (result.verdict === 'wrong' || result.verdict === 'close') && !!text.trim() && (
+              <button type="button" disabled={saving} onClick={accept}>Mi respuesta también vale</button>
+            )}
             <button type="submit" disabled={saving} className="primary">Siguiente</button>
           </div>
         )}

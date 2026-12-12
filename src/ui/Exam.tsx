@@ -6,6 +6,7 @@ import { newAttemptId, recordExam } from '../services/progress';
 import type { Attempt, State } from '../services/storage';
 import { useStore } from './store';
 import { Icon } from './icons';
+import { useBack } from './back';
 
 const PARTS: Part[] = [1, 2, 3, 4];
 const MINUTES = 30;
@@ -35,6 +36,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
   const [standalone, setStandalone] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const done = useRef(false);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0); }, [run, index, finished]);
 
@@ -51,7 +53,18 @@ export function Exam({ onExit }: { onExit: () => void }) {
     setAnswers([]);
     setChecked(false);
     setFinished(false);
+    setLeaving(false);
   }
+
+  // Un simulacro a medias no se guarda: antes de perderlo se pregunta.
+  const atRisk = !!run?.timed && !finished;
+  useBack(!!run, () => {
+    if (atRisk && !leaving) {
+      setLeaving(true);
+      return false;
+    }
+    setRun(null);
+  });
 
   const latest = useRef(answers);
   latest.current = answers;
@@ -82,7 +95,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
 
   const header = (title: string, extra?: string) => (
     <header className="bar">
-      <button type="button" className="icon" onClick={onExit} aria-label="Salir del examen"><Icon name="close" /></button>
+      <button type="button" className="icon" onClick={() => atRisk ? setLeaving(true) : onExit()} aria-label="Salir del examen"><Icon name="close" /></button>
       <span className="topic">{title}</span>
       <span className="count">{extra}</span>
     </header>
@@ -165,6 +178,15 @@ export function Exam({ onExit }: { onExit: () => void }) {
   return (
     <main className="screen">
       {header(`Parte ${question.part} · ${PART_NAMES[question.part]} · ${index + 1}/${run.questions.length}`, run.timed ? clock : undefined)}
+      {leaving && (
+        <section className="card" role="alert">
+          <p>Si salís ahora, este simulacro no se guarda.</p>
+          <div className="row">
+            <button type="button" className="secondary" onClick={() => setLeaving(false)}>Seguir el simulacro</button>
+            <button type="button" className="secondary danger" onClick={() => setRun(null)}>Salir sin guardar</button>
+          </div>
+        </section>
+      )}
       <section className="card prompt">
         <h1 ref={heading} tabIndex={-1} className="exam-sentence" lang="en">{question.prompt}</h1>
         {question.part === 3 && <p>Formá una palabra a partir de <span className="exam-key">{question.word}</span></p>}

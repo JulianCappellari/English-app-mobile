@@ -1,13 +1,14 @@
-import { conceptById } from '../content/lab-concepts';
+import { CONCEPTS, conceptById } from '../content/lab-concepts';
 import { curatedFor, findFreshExercise, lineById, nextExercise, patternCount, personalExerciseFor, personalExercises, promptKey, promptSeen, textsFor, TOPIC_IDS } from '../domain/bank';
 import { catalogTopic } from '../domain/catalog';
 import type { PersonalBank } from '../domain/personal-bank';
-import { DICTATION_LEVELS, dictationLevel, difficultyOf, levelFor, mixedDirection, pickByLevel, planTopic } from '../domain/coach';
+import { DICTATION_LEVELS, dictationLevel, closestToTarget, difficultyOf, ENOUGH, levelFor, mixedDirection, planTopic, predictSuccess } from '../domain/coach';
 import { hasNegation } from '../domain/correct';
 import { matchesComprehension } from '../domain/lab/comprehension';
 import { isDue, ranked } from '../domain/lab/model';
+import { reviewLimit } from '../domain/load';
 import { pick, seeded, type Rng } from '../domain/rng';
-import { retryDue, retryKey, type Retry } from '../domain/scheduler';
+import { retention, retryDue, retryKey, type Retry } from '../domain/scheduler';
 import type { Direction, Exercise } from '../domain/types';
 import { dictationKey, skillKey } from './progress';
 import type { State } from './storage';
@@ -107,7 +108,10 @@ export function planPractice(state: State, session: TranslationSession, now: num
   const otherTopics = topics.filter((topic) => topic !== plan.topic);
   const freshTopics = otherTopics.filter((topic) => !recent.includes(topic));
 
-  if (session.mode === 'mix' && previous?.purpose !== 'difficulty' && rng() < 0.3) {
+  // Con muchos repasos acumulados entra menos material nuevo.
+  const backlog = state.lab.items.filter((item) => isDue(item, now)).length;
+  const reviewShare = backlog > 2 * reviewLimit(state.goal) ? 0.5 : 0.3;
+  if (session.mode === 'mix' && previous?.purpose !== 'difficulty' && rng() < reviewShare) {
     const pending = ranked(state.lab.items.filter((item) => isDue(item, now) && (direction === 'en-es'
       ? /^understand:(?:negation|quantity|modality|tense)$/.test(item.key)
       : conceptById(item.conceptId)?.match)), now);
@@ -120,6 +124,21 @@ export function planPractice(state: State, session: TranslationSession, now: num
         const exercise = findFreshExercise(topic, seen, seed, { ...options, sampleLimit: 12, matches: (entry) => direction === 'en-es'
           ? matchesComprehension(item.key, entry.en[0]) : !!match?.test(entry.en[0]) });
         if (exercise) return { exercise, direction, purpose: 'difficulty', why: `Para practicar «${item.title}» en otra frase.` };
+      }
+    }
+  }
+
+  // La estructura que más cuesta vuelve cada tanto, aunque aparezca en varios temas.
+  if (session.mode === 'mix' && previous?.purpose !== 'difficulty') {
+    const weakest = CONCEPTS.flatMap((concept) => {
+      const skill = state.structures[concept.id];
+      const value = retention(skill, now);
+      return concept.match && skill && skill.seen >= ENOUGH && value < 0.6 ? [{ concept, value }] : [];
+    }).sort((a, b) => a.value - b.value)[0]?.concept;
+    if (weakest && rng() < 0.25) {
+      for (const topic of [plan.topic, ...freshTopics].slice(0, 6)) {
+        const exercise = findFreshExercise(topic, seen, seed, { ...options, sampleLimit: 12, matches: (entry) => weakest.match!.test(entry.en[0]) });
+        if (exercise) return { exercise, direction, purpose: 'difficulty', why: `Te está costando «${weakest.title}».` };
       }
     }
   }
@@ -148,7 +167,8 @@ export function planPractice(state: State, session: TranslationSession, now: num
     }
     const varied = candidates.filter((entry) => entry.patternId !== recentPattern);
     const pool = varied.length ? varied : candidates;
-    const exercise = pickByLevel(pool, level)!;
+    const exercise = level === 'any' ? pool[0] : closestToTarget(pool, (entry) => predictSuccess(
+      [skills[topic], ...CONCEPTS.filter((concept) => concept.match?.test(entry.en[0])).map((concept) => state.structures[concept.id])], entry, now))!;
     const adjusted = level !== 'any' && pool.some((entry) => difficultyOf(entry) !== difficultyOf(exercise));
     const why = topic === plan.topic && plan.baseOf ? `Para reforzar una base de «${catalogTopic(state.bank, plan.baseOf)?.title}».`
       : !adjusted ? undefined

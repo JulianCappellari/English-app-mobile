@@ -2,6 +2,7 @@ import { catalogTopics, catalogWords } from '../domain/catalog';
 import { ENOUGH, nextSteps } from '../domain/coach';
 import { isDue } from '../domain/lab/model';
 import { tasksFor } from '../domain/lab/tasks';
+import { reviewLimit, sameDay, spread } from '../domain/load';
 import { retention, retryDue } from '../domain/scheduler';
 import { canReview, skillForDirection } from './practice-plan';
 import type { Direction } from '../domain/types';
@@ -24,9 +25,12 @@ export function studyAdvice(state: State, now: number) {
   const esToEn = wordCount('es-en');
   const wordDirection = enToEs === esToEn ? direction ?? 'es-en' : enToEs > esToEn ? 'en-es' : 'es-en';
   const lastTalk = state.attempts.find((entry) => entry.conversation);
+  const overdue = state.lab.items.filter((item) => isDue(item, now) && tasksFor(item, state.lab.generated).length).length;
+  const doneToday = state.lab.items.filter((item) => item.srs.lastAt && sameDay(item.srs.lastAt, now)).length;
   const step = nextSteps({
     dueErrors: dueInDirection,
-    dueDifficulties: state.lab.items.filter((item) => isDue(item, now) && tasksFor(item, state.lab.generated).length).length,
+    dueDifficulties: spread(overdue, doneToday, reviewLimit(state.goal)).today,
+    backlog: overdue,
     dueWords: wordDirection === 'en-es' ? enToEs : esToEn,
     weakTopic: weakest && { id: weakest.id, title: weakest.title, percent: Math.round(weakest.value * 100) },
     daysSinceTalk: lastTalk && Math.max(0, Math.floor((now - lastTalk.at) / 86_400_000)),

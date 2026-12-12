@@ -1,4 +1,7 @@
 import { Component, StrictMode, useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackLayer, useBack } from './ui/back';
+import { Contrasts } from './ui/Contrasts';
+import { Workshop } from './ui/Workshop';
 import { createRoot } from 'react-dom/client';
 import { Practice, type Session } from './ui/Practice';
 import { Dictation } from './ui/Dictation';
@@ -46,23 +49,22 @@ class Recovery extends Component<{ children: ReactNode }, { failed: boolean }> {
 function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [wordDirection, setWordDirection] = useState<Direction>('es-en');
-  const [session, setSession] = useState<Session | null>(null);
-  const sessions = useRef(new Map<number, Session>());
+  const [stack, setStack] = useState<{ id: number; session: Session }[]>([]);
   const sessionNumber = useRef(0);
   const restoreFocus = useRef(false);
+  const session = stack.at(-1)?.session;
 
-  // El botón "atrás" del teléfono cierra la práctica en vez de salir de la app.
-  useEffect(() => {
-    // Tras recargar durante una práctica, esa entrada del historial ya no tiene sesión que mostrar.
-    if (history.state?.practice) history.replaceState(null, '');
-    const back = (event: PopStateEvent) => {
-      const next = sessions.current.get(event.state?.practice) ?? null;
-      restoreFocus.current = !next;
-      setSession(next);
-    };
-    window.addEventListener('popstate', back);
-    return () => window.removeEventListener('popstate', back);
-  }, []);
+  const start = (next: Session) => {
+    const id = ++sessionNumber.current;
+    setStack((open) => [...open, { id, session: next }]);
+    window.scrollTo(0, 0);
+  };
+  const exit = () => {
+    restoreFocus.current = stack.length === 1;
+    setStack((open) => open.slice(0, -1));
+  };
+  // Desde cualquier pestaña, «atrás» vuelve primero a Hoy.
+  useBack(tab !== 'home', () => { setTab('home'); window.scrollTo(0, 0); });
   useEffect(() => {
     if (!session && restoreFocus.current) {
       document.querySelector<HTMLElement>('main h1')?.focus();
@@ -70,26 +72,24 @@ function App() {
     }
   }, [session]);
 
-  const start = (next: Session) => {
-    const id = ++sessionNumber.current;
-    sessions.current.set(id, next);
-    history.pushState({ practice: id }, '');
-    setSession(next);
-    window.scrollTo(0, 0);
-  };
+  // Las capas van siempre primero para que no se rearmen al cambiar de pantalla.
+  const layers = stack.map(({ id }) => <BackLayer key={id} close={exit} />);
+  const screen = (content: ReactNode) => <>{layers}<div key={stack.at(-1)?.id ?? 'tabs'} className="layer">{content}</div></>;
 
-  if (session?.mode === 'conversation') return <ConversationHub onExit={() => history.back()} />;
-  if (session?.mode === 'exam') return <Exam onExit={() => history.back()} />;
-  if (session?.mode === 'dictation') return <Dictation onExit={() => history.back()} />;
-  if (session?.mode === 'lab') return <LabSession kind={session.kind} itemId={session.itemId} onExit={() => history.back()} />;
-  if (session?.mode === 'import') return <Import onExit={() => history.back()} />;
-  if (session?.mode === 'bank') return <Bank onExit={() => history.back()}
-    onPractice={() => start({ mode: 'personal' })} onWords={() => start({ mode: 'word-session', theme: 'personal' })} />;
-  if (session?.mode === 'word-session') return <Words onExit={() => history.back()} initialDirection={session.direction} initialTheme={session.theme} />;
-  if (session) return <Practice session={session} onExit={() => history.back()}
-    onWords={(theme) => start({ mode: 'word-session', theme })} />;
+  if (session?.mode === 'conversation') return screen(<ConversationHub onExit={exit} />);
+  if (session?.mode === 'workshop') return screen(<Workshop onExit={exit} />);
+  if (session?.mode === 'contrasts') return screen(<Contrasts onExit={exit} />);
+  if (session?.mode === 'exam') return screen(<Exam onExit={exit} />);
+  if (session?.mode === 'dictation') return screen(<Dictation onExit={exit} />);
+  if (session?.mode === 'lab') return screen(<LabSession kind={session.kind} itemId={session.itemId} onExit={exit} />);
+  if (session?.mode === 'import') return screen(<Import onExit={exit} />);
+  if (session?.mode === 'bank') return screen(<Bank onExit={exit}
+    onPractice={() => start({ mode: 'personal' })} onWords={() => start({ mode: 'word-session', theme: 'personal' })} />);
+  if (session?.mode === 'word-session') return screen(<Words onExit={exit} initialDirection={session.direction} initialTheme={session.theme} />);
+  if (session) return screen(<Practice session={session} onExit={exit}
+    onWords={(theme) => start({ mode: 'word-session', theme })} />);
 
-  return (
+  return screen(
     <>
       {tab === 'home' && <Home start={start} openWords={(direction) => {
         setWordDirection(direction);
@@ -108,9 +108,12 @@ function App() {
           </button>
         ))}
       </nav>
-    </>
+    </>,
   );
 }
+
+// Pide al navegador que no borre el progreso si le falta espacio.
+void navigator.storage?.persist?.().catch(() => false);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

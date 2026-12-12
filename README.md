@@ -76,11 +76,20 @@ En Ajustes podés cargar tu clave de la API de Claude para transcribir el manusc
 
 ## Práctica guiada
 
+- **Errores repetidos e historial** (Progreso): cada traducción se clasifica con reglas (tiempo, preposición, artículo, orden…) y se guardan totales por día. Al cerrar una práctica hay un resumen.
+- **Pistas graduadas**: tras un intento fallido, primero el tipo de error, después dónde está y al final la respuesta.
+- **Contrastes**: dos pares que se confunden (since/for, make/do…) alternados en la misma tanda, incluidas las palabras que cruzaste vos.
+- **Taller de errores**: huecos donde fallaste y corrección de tus propias frases.
+- **Carga y dificultad**: las dificultades vencidas se reparten por día y las frases nuevas apuntan a un 80 % de acierto estimado.
+- **Examen**: con la fecha y los minutos diarios (Ajustes), Hoy arma el plan del día.
+- **Palabras**: el plazo de repaso usa FSRS-4.5 con sus parámetros por defecto; las que se traban muestran un apoyo.
+- El botón **atrás** del teléfono vuelve un paso: de una pestaña a Hoy, de un detalle a su lista y de una conversación a su situación. En un simulacro pregunta antes de salir.
+- En **Palabras**, «Mi respuesta también vale» deja el intento sin nota y acepta esa respuesta la próxima vez.
 - **Practicar mis errores** reúne dificultades y programa ejercicios de la misma estructura cuando hay material disponible.
 - **Palabras** mantiene un repaso distinto para entender una palabra y para escribirla en inglés.
 - **Dictado** usa la voz de inglés del dispositivo. En **Cómo suena** podés grabar y reproducir tu voz en una sesión HTTPS o localhost si permitís el micrófono.
 - **Conectores**: ocho grupos (sumar, contraste, causa, consecuencia, historia, tiempo, propósito y opinión), para traducir y para repasar en «Palabras».
 - **Temario básico**: 19 temas más (plurales, posesivo, preposiciones, casa, comida, viajes, indicaciones y otros), en «Gramática básica» y «Vocabulario».
-- **Conversaciones**: 18 situaciones reales (viaje a Londres, hotel, restaurante, farmacia, teléfono…) con tres diálogos cada una. La otra persona habla en inglés y vos contestás escribiendo (`src/content/situations.ts`).
+- **Conversaciones**: 18 situaciones reales (viaje a Londres, hotel, restaurante, farmacia, teléfono…) con seis diálogos cada una. La otra persona habla en inglés y vos contestás escribiendo (`src/content/situations.ts`).
 - **Antes de practicar** un tema se muestran su explicación, consejos, el error típico y ejemplos (`src/content/intros.ts`).
 - **Examen B2** ofrece simulacros de 30 preguntas con reloj, seis textos de ocho huecos para las partes 1 a 3 y transformaciones para la parte 4. Hay 171 preguntas de elaboración propia. Podés elegir también la práctica por frases sueltas. El contenido vive en `src/content/exam.ts` y `src/content/exam-passages.ts`.
