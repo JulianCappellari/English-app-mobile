@@ -23,6 +23,7 @@ import { AddDifficulty, Marker, markedFragments, SavedFindings, type Marks } fro
 import { Hints, Rewrite, Why } from './Help';
 import { Handwriting, Listen, Pronounce, RedPen, type HandwritingHandle } from './parts';
 import { BankNotes } from './BankNotes';
+import { FavHead } from './Fav';
 import { useStore } from './store';
 import { TopicIntro } from './TopicIntro';
 import { Conversation } from './Conversation';
@@ -33,7 +34,8 @@ import { Summary } from './Summary';
 export type Session = TranslationSession | { mode: 'dictation' } | { mode: 'exam' } | { mode: 'conversation' } |
   { mode: 'lab'; kind: SessionMode; itemId?: string } | { mode: 'contrasts' } | { mode: 'workshop' } | { mode: 'import' } | { mode: 'bank' } |
   { mode: 'word-session'; theme: string; direction?: Direction } |
-  { mode: 'lesson' } | { mode: 'grammar' } | { mode: 'placement' } | { mode: 'writing' } | { mode: 'reading' };
+  { mode: 'lesson' } | { mode: 'grammar' } | { mode: 'placement' } | { mode: 'writing' } | { mode: 'reading' } |
+  { mode: 'friends' } | { mode: 'pronunciation' } | { mode: 'verbs' } | { mode: 'favorites' };
 export type Turn = PlannedTurn & { id: string };
 
 const PURPOSE = { new: 'Frase nueva', review: 'Repaso de un error', repeat: 'Repaso del banco', difficulty: 'De tus dificultades' };
@@ -135,6 +137,7 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   const recorded = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
+  const hint = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const handwriting = useRef<HandwritingHandle>(null);
   const [config] = useState(loadAi);
@@ -179,8 +182,14 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
 
   const hasResult = !!result;
   useEffect(() => {
-    if (hasResult) feedback.current?.focus();
+    // Con la corrección a la vista, la consigna queda arriba y el veredicto enseguida debajo.
+    if (!hasResult) return;
+    window.scrollTo(0, 0);
+    feedback.current?.focus({ preventScroll: true });
   }, [hasResult]);
+  useEffect(() => {
+    if (checked) hint.current?.scrollIntoView({ block: 'nearest' });
+  }, [checked]);
 
   function finish(value: Result, closing = false) {
     if (recorded.current) return;
@@ -224,6 +233,7 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       target: turn.target,
       personalVariant: value.personal,
       // Si la IA dio por buena la respuesta, sus diferencias con el modelo no son confusiones.
+      friends: tried.flatMap((entry) => reviewed?.verdict === 'right' && entry.answer === value.checked?.answer ? [] : entry.correction.friends ?? []),
       confusions: toEs ? [] : tried.flatMap((entry) => reviewed?.verdict === 'right' && entry.answer === value.checked?.answer ? [] : confusionPairs(entry.correction.issues)),
       selfRating: value.selfRating,
       cue: negation && hasNegation(english, 'en') ? 'negation' : undefined,
@@ -333,6 +343,9 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
   }
   const today = state.today.day === dayKey() ? state.today.count : 0;
   const sameChecked = !!checked && checked.answer === text.trim();
+  // La corrección marcada ya muestra tu respuesta; en los demás casos se muestra aparte.
+  const diffHidden = !!result?.ai || !!result?.personal || result?.checked?.correction.verdict === 'perfect' ||
+    !result?.checked?.correction.tokens.some((token) => token.status === 'ok');
 
   return (
     <main className="screen">
@@ -344,22 +357,24 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
       <div className="goalbar" aria-hidden="true"><span style={{ width: Math.min(today / state.goal, 1) * 100 + '%' }} /></div>
 
       <section className="card prompt">
-        <p className="way">
-          <b aria-hidden="true">{toEs ? 'EN → ES' : 'ES → EN'}</b>
-          <span>{toEs ? 'Traducí al español' : 'Traducí al inglés'}. {exercise.kind === 'text' && turn.purpose === 'new' ? 'Texto nuevo' : PURPOSE[turn.purpose]}</span>
-        </p>
+        <FavHead en={english} es={exercise.es[0]} from="Frases">
+          <p className="way">
+            <b aria-hidden="true">{toEs ? 'EN → ES' : 'ES → EN'}</b>
+            <span>{toEs ? 'Traducí al español' : 'Traducí al inglés'}. {exercise.kind === 'text' && turn.purpose === 'new' ? 'Texto nuevo' : PURPOSE[turn.purpose]}</span>
+          </p>
+        </FavHead>
         {turn.why && <p className="muted small">{turn.why}</p>}
         <h1 ref={heading} tabIndex={-1} lang={toEs ? 'en' : 'es'} className={exercise.kind === 'text' ? 'long' : ''}>{source}</h1>
         {!toEs && exercise.hint && <p className="muted small">{exercise.hint}</p>}
         {toEs && <Listen text={english} />}
       </section>
 
-      <div className="segmented" role="group" aria-label="Forma de escribir">
-        <button type="button" aria-pressed={mode === 'keyboard'} disabled={hasResult || !!busy} onClick={() => changeMode('keyboard')}><Icon name="keyboard" />Teclado</button>
-        <button type="button" aria-pressed={mode === 'hand'} disabled={hasResult || !!busy} onClick={() => changeMode('hand')}><Icon name="pen" />A mano</button>
-      </div>
+      {!hasResult && <div className="segmented" role="group" aria-label="Forma de escribir">
+        <button type="button" aria-pressed={mode === 'keyboard'} disabled={!!busy} onClick={() => changeMode('keyboard')}><Icon name="keyboard" />Teclado</button>
+        <button type="button" aria-pressed={mode === 'hand'} disabled={!!busy} onClick={() => changeMode('hand')}><Icon name="pen" />A mano</button>
+      </div>}
 
-      <Handwriting ref={handwriting} hidden={mode !== 'hand'} long={exercise.kind === 'text'} onChange={setHasInk}
+      <Handwriting ref={handwriting} hidden={mode !== 'hand' || (!!result && !result.manual)} long={exercise.kind === 'text'} onChange={setHasInk}
         disabled={hasResult || !!busy || transcribed || manualText} />
 
       {mode === 'hand' && !hasResult && !textMode && (
@@ -390,11 +405,20 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
         </div>
       )}
 
-      {textMode && (
+      {checked && !hasResult && textMode && (
+        <section ref={hint} className="card" aria-live="polite">
+          <h2>Probá una vez más</h2>
+          <Hints key={checked.answer} correction={checked.correction} lang={lang} />
+        </section>
+      )}
+
+      {hasResult && diffHidden && result?.checked && <p className="muted small">Escribiste: <span lang={lang}>{result.checked.answer}</span></p>}
+
+      {textMode && !hasResult && (
         <form onSubmit={(event) => { event.preventDefault(); checkText(); }}>
           <label className="sr-only" htmlFor="answer">{transcribed ? 'Transcripción editable' : 'Tu traducción'}</label>
           <textarea ref={input} id="answer" className="paper" rows={exercise.kind === 'text' ? 7 : 3} value={text}
-            readOnly={hasResult || !!busy} maxLength={1500} lang={lang} autoCapitalize="sentences" autoCorrect="off"
+            readOnly={!!busy} enterKeyHint={exercise.kind === 'text' ? 'enter' : 'send'} maxLength={1500} lang={lang} autoCapitalize="sentences" autoCorrect="off"
             spellCheck={false} autoComplete="off" placeholder="Escribí acá…"
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
@@ -404,26 +428,24 @@ export function ExerciseTurn({ turn, mode, onMode, onExit, onNext }: {
               }
             }}
           />
-          {!hasResult && (toEs || text.trim()) && (
-            <details className="card">
-              <summary>No sabía / usé traductor{Object.keys(marks).length ? ' ✓' : ''}</summary>
-              <p className="muted small">{toEs ? 'Tocá en la consigna lo que no entendías.' : 'Tocá en tu respuesta lo que tuviste que buscar.'} Se guarda para repasar aunque esté bien.</p>
-              <Marker text={toEs ? source : text} marks={marks} onChange={setMarks} label="Marcar lo consultado" />
-            </details>
-          )}
-
-          {!hasResult && <button type="submit" className="primary" disabled={!text.trim() || sameChecked || !!busy}>
+          <button type="submit" className="primary" disabled={!text.trim() || sameChecked || !!busy}>
             {first ? 'Volver a corregir' : transcribed ? 'Confirmar y corregir' : 'Corregir'}
-          </button>}
+          </button>
         </form>
+      )}
+
+      {textMode && !hasResult && (toEs || text.trim()) && (
+        <details className="quiet">
+          <summary>No sabía / usé traductor{Object.keys(marks).length ? ' ✓' : ''}</summary>
+          <p className="muted small">{toEs ? 'Tocá en la consigna lo que no entendías.' : 'Tocá en tu respuesta lo que tuviste que buscar.'} Se guarda para repasar aunque esté bien.</p>
+          <Marker text={toEs ? source : text} marks={marks} onChange={setMarks} label="Marcar lo consultado" />
+        </details>
       )}
 
       {error && <p className="banner" role="alert">{error}</p>}
 
       {checked && !hasResult && textMode && (
-        <section className="card" aria-live="polite">
-          <h2>Probá una vez más</h2>
-          <Hints key={checked.answer} correction={checked.correction} lang={lang} />
+        <section className="card">
           <div className="row">
             <button type="button" className="secondary" disabled={!!busy}
               onClick={() => finish({ checked, outcome: toOutcome(checked.correction) })}>Ver corrección</button>

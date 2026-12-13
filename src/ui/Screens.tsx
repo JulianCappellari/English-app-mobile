@@ -1,3 +1,4 @@
+import { labStats } from '../services/labs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { catalogTopic, catalogTopics, catalogWords } from '../domain/catalog';
 import type { Step } from '../domain/coach';
@@ -6,7 +7,6 @@ import { daysLeft, EXAM_MINUTES, examPlan, type BlockKind } from '../domain/exam
 import { errorTrends, recentDays } from '../domain/history';
 import { isDue } from '../domain/lab/model';
 import { reviewLimit, sameDay, spread } from '../domain/load';
-import { workshopTasks } from '../domain/workshop';
 import { ENOUGH_RECALLS, recallPace, retention, type Skill } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 import { canReview } from '../services/practice-plan';
@@ -24,6 +24,10 @@ import { currentStreak, dayKey, discardRescued, GOALS, initialState, loadAi, MOD
 import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
 import { Icon } from './icons';
+import { Tile } from './Tile';
+import { Fav } from './Fav';
+import { FavoritesLink } from './Favorites';
+import { Week } from './Week';
 
 const GROUPS = ['Unidades', 'Grammar Bank', 'Gramática básica', 'Conectores', 'Vocabulario', 'Viaje a Londres', 'Situaciones', 'Mis temas'] as const;
 const current = (s?: Skill) => retention(s, Date.now());
@@ -35,9 +39,6 @@ function Meter({ value, label }: { value: number; label: string }) {
     </span>
   );
 }
-
-/** Busca sin distinguir mayúsculas ni tildes. */
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 function Ring({ done, goal }: { done: number; goal: number }) {
   const length = 2 * Math.PI * 42;
@@ -52,11 +53,10 @@ function Ring({ done, goal }: { done: number; goal: number }) {
   );
 }
 
-const WAYS = [['es-en', 'ES → EN', 'Español a inglés'], ['en-es', 'EN → ES', 'Inglés a español'], ['mixed', 'Mezclado', 'Los dos sentidos']] as const;
-
-export function Home({ start, openWords }: { start: (s: Session) => void; openWords: (direction: Direction) => void }) {
+export function Home({ start, openWords, openPractice, openSettings }: {
+  start: (s: Session) => void; openWords: (direction: Direction) => void; openPractice: () => void; openSettings: () => void;
+}) {
   const { state, update } = useStore();
-  const [query, setQuery] = useState('');
   const [clock, refreshClock] = useState(Date.now);
   useEffect(() => {
     const refresh = () => refreshClock(Date.now());
@@ -69,8 +69,7 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
   }, []);
   const done = state.today.day === dayKey() ? state.today.count : 0;
   const left = Math.max(state.goal - done, 0);
-  const streak = currentStreak(state);
-  const { step: suggestion, weak, direction, wordDirection, dueErrors: due, dueInDirection, hasReview } =
+  const { step: suggestion, direction, wordDirection, dueErrors: due, hasReview } =
     useMemo(() => studyAdvice(state, Math.max(clock, Date.now())), [clock, state]);
   const today = isoDay(clock);
   const lesson = state.lesson?.day === today ? state.lesson : null;
@@ -78,8 +77,6 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
     : estimateMinutes(buildLesson(state, clock, 1), state.attempts), [lesson, clock, state]);
   const lessonLabel = !lesson ? `Clase de hoy · ${minutes} min`
     : lesson.done >= lesson.items.length ? 'Clase de hoy hecha ✓' : `Seguir la clase · ${minutes} min`;
-  const olderReview = hasReview ? undefined : state.mistakes.map((mistake) => reviewForMistake(state, mistake))
-    .find((target) => canReview(target, state.bank));
   const follow = (step: Step) => {
     if (step.kind === 'words') openWords(wordDirection);
     else if (step.kind === 'errors') start({ mode: 'review', direction });
@@ -87,58 +84,35 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
     else if (step.kind === 'topic') start({ mode: 'topic', topicId: step.topicId });
     else start({ mode: 'conversation' });
   };
-  const catalog = catalogTopics(state.bank);
-  const needle = fold(query.trim());
-  const matchingTopics = useMemo(() => {
-    const ids = new Set<string>();
-    if (!needle) return ids;
-    for (const entries of [state.bank.words, state.bank.sentences, state.bank.texts]) {
-      for (const entry of entries) {
-        if ([...entry.en, ...entry.es].some((text) => fold(text).includes(needle))) ids.add(entry.topicId);
-      }
-    }
-    return ids;
-  }, [needle, state.bank]);
-  const found = needle ? catalog.filter((t) => matchingTopics.has(t.id) || fold(`${t.title} ${t.group}`).includes(needle)) : null;
-  const topicRow = (t: (typeof catalog)[number]) => (
-    <button key={t.id} type="button" className="row-link" onClick={() => start({ mode: 'topic', topicId: t.id })}>
-      <span>{t.title}</span>
-      <Icon name="chevron" size={18} />
-    </button>
-  );
+  const friends = labStats(state, 'ff', clock).due;
+  const sounds = labStats(state, 'pr', clock).due;
+  const verbs = labStats(state, 'vb', clock).due;
+  const pending = [
+    { label: 'Errores de frases', count: hasReview && suggestion?.kind !== 'errors' ? due : 0, open: () => start({ mode: 'review', direction }) },
+    { label: 'Verbos', count: verbs, open: () => start({ mode: 'verbs' }) },
+    { label: 'Falsos amigos', count: friends, open: () => start({ mode: 'friends' }) },
+    { label: 'Pronunciación', count: sounds, open: () => start({ mode: 'pronunciation' }) },
+  ].filter((entry) => entry.count);
   return (
     <main className="screen">
       <header className="masthead">
         <h1 tabIndex={-1}>Mi cuaderno</h1>
-        <p className="streak"><Icon name="flame" />{streak ? `Racha: ${streak} ${streak === 1 ? 'día' : 'días'}` : 'Empezá tu racha hoy'}</p>
+        <button type="button" className="icon" aria-label="Ajustes" onClick={openSettings}><Icon name="gear" /></button>
       </header>
 
       <section className="hero">
         <Ring done={done} goal={state.goal} />
         <div>
-          <h2>{!left ? 'Objetivo cumplido' : done ? `Te faltan ${left}` : 'Tu práctica de hoy'}</h2>
-          <p>Repaso, la regla del día, práctica, tu propia frase y oído.</p>
+          <h2>{!left ? '¡Objetivo cumplido!' : done ? `Te faltan ${left}` : 'Tu práctica de hoy'}</h2>
+          <p>{!left ? 'Lo de hoy ya está. Lo que sumes ahora es de yapa.' : 'Una clase corta: repaso, la regla del día, práctica y oído.'}</p>
         </div>
         <button type="button" className="primary" onClick={() => start({ mode: 'lesson' })}>{lessonLabel}</button>
         <button type="button" className="secondary" onClick={() => start({ mode: 'mix' })}>Practicar libre</button>
       </section>
 
-      {backupDue(state, clock) && (
-        <section className="card">
-          <h2>Guardá una copia</h2>
-          <p className="muted small">Tu progreso vive solo en este teléfono.</p>
-          <button type="button" className="secondary" onClick={() => void exportBackup(state).then((ok) => {
-            if (ok) void update((latest) => ({ backup: { at: Date.now(), answered: latest.answered } }));
-          })}>Exportar respaldo</button>
-        </section>
-      )}
+      <Week now={clock} />
 
-      <div className="segmented three" role="group" aria-label="Sentido de la traducción">
-        {WAYS.map(([id, label, name]) => (
-          <button key={id} type="button" aria-pressed={state.direction === id} aria-label={name}
-            onClick={() => void update(() => ({ direction: id }))}>{label}</button>
-        ))}
-      </div>
+      <FavoritesLink onClick={() => start({ mode: 'favorites' })} />
 
       {suggestion && (
         <button type="button" className="action suggested" onClick={() => follow(suggestion)}>
@@ -152,113 +126,33 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
         </button>
       )}
 
-      {(suggestion?.kind !== 'errors' || due > dueInDirection) && (hasReview || olderReview) && (
-        <button type="button" className="action" onClick={() => start({ mode: 'review', target: olderReview })}>
-          <Icon name="repeat" size={26} />
-          <span>
-            Practicar mis errores
-            <small>{due ? 'Hay para repasar ahora' : 'Volvé sobre una dificultad reciente'}</small>
-          </span>
-          {!!due && <span className="badge">{due}</span>}
-        </button>
-      )}
+      {!!pending.length && <section className="card list">
+        <h2>Para repasar</h2>
+        {pending.map((entry) => <button key={entry.label} type="button" className="row-link" onClick={entry.open}>
+          <span>{entry.label}</span><span className="badge">{entry.count}</span>
+        </button>)}
+      </section>}
 
       {state.exam && <ExamCard start={start} openWords={openWords} now={clock} />}
 
-      <button type="button" className="action" onClick={() => start({ mode: 'grammar' })}>
-        <Icon name="text" size={26} />
-        <span>Gramática<small>Reglas, errores típicos y práctica</small></span>
-        <Icon name="chevron" size={18} />
-      </button>
-
-      <details className="card group">
-      <summary>Más formas de practicar</summary>
-      <div className="stack">
-      {!!workshopTasks(state.mistakes, state.workshop, clock, 1).length && (
-        <button type="button" className="action" onClick={() => start({ mode: 'workshop' })}>
-          <Icon name="pen" size={26} />
-          <span>Taller de errores<small>Con las frases que te salieron mal</small></span>
-          <Icon name="chevron" size={18} />
-        </button>
-      )}
-
-      <button type="button" className="action" onClick={() => start({ mode: 'contrasts' })}>
-        <Icon name="repeat" size={26} />
-        <span>Contrastes<small>since o for, make o do y los que cruzás vos</small></span>
-        <Icon name="chevron" size={18} />
-      </button>
-
-      <button type="button" className="action" onClick={() => start({ mode: 'conversation' })}>
-        <Icon name="chat" size={26} />
-        <span>
-          Conversaciones
-          <small>Hotel, restaurante, farmacia, teléfono…</small>
-        </span>
-        <Icon name="chevron" size={18} />
-      </button>
-      <div className="tiles">
-        <button type="button" className="tile" onClick={() => start({ mode: 'exam' })}>
-          <Icon name="exam" size={26} />Examen B2<small>Con reloj</small>
-        </button>
-        <button type="button" className="tile" onClick={() => start({ mode: 'texts' })}>
-          <Icon name="text" size={26} />Textos<small>Cortos</small>
-        </button>
-        <button type="button" className="tile" onClick={() => start({ mode: 'dictation' })}>
-          <Icon name="headphones" size={26} />Dictado<small>De oído</small>
-        </button>
+      <h2 className="section">Seguí aprendiendo</h2>
+      <div className="grid">
+        <Tile tone="vocab" icon="history" title="Verbos" detail="Pasado e infinitivo" onClick={() => start({ mode: 'verbs' })} />
+        <Tile tone="vocab" icon="pair" title="Falsos amigos" detail="Palabras que engañan" onClick={() => start({ mode: 'friends' })} />
+        <Tile tone="listen" icon="headphones" title="Pronunciación" detail="Oído y tu voz" onClick={() => start({ mode: 'pronunciation' })} />
+        <Tile tone="study" icon="text" title="Gramática" detail="Reglas y práctica" onClick={() => start({ mode: 'grammar' })} />
       </div>
+      <button type="button" className="secondary" onClick={openPractice}>Ver todas las prácticas</button>
 
-      <button type="button" className="action" onClick={() => start({ mode: 'writing' })}>
-        <Icon name="pen" size={26} />
-        <span>Redacción<small>Correo, reseña u opinión de 80 a 140 palabras</small></span>
-        <Icon name="chevron" size={18} />
-      </button>
-      <button type="button" className="action" onClick={() => start({ mode: 'reading' })}>
-        <Icon name="text" size={26} />
-        <span>Comprensión<small>Leé o escuchá y respondé</small></span>
-        <Icon name="chevron" size={18} />
-      </button>
-      <button type="button" className="action" onClick={() => start({ mode: 'bank' })}>
-        <Icon name="words" size={26} />
-        <span>Mi banco<small>Importá palabras, frases, textos y temas</small></span>
-        <Icon name="chevron" size={18} />
-      </button>
-      </div>
-      </details>
-
-      {!!weak.length && (
-        <>
-          <h2>Para pulir</h2>
-          {weak.map(({ id, title, value }) => (
-            <button key={id} type="button" className="card link" onClick={() => start({ mode: 'topic', topicId: id })}>
-              <strong>{title}</strong>
-              <Meter value={value} label="Dominio" />
-            </button>
-          ))}
-        </>
+      {backupDue(state, clock) && (
+        <section className="card">
+          <h2>Guardá una copia</h2>
+          <p className="muted small">Tu progreso vive solo en este teléfono.</p>
+          <button type="button" className="secondary" onClick={() => void exportBackup(state).then((ok) => {
+            if (ok) void update((latest) => ({ backup: { at: Date.now(), answered: latest.answered } }));
+          })}>Exportar respaldo</button>
+        </section>
       )}
-
-      <h2>Elegir tema</h2>
-      <label className="search">
-        <Icon name="search" size={20} />
-        <span className="sr-only">Buscar tema o material importado</span>
-        <input type="search" value={query} placeholder="Buscar tema o material importado…" onChange={(event) => setQuery(event.target.value)} />
-      </label>
-      {found ? (
-        <div className="card" aria-live="polite">
-          <p className="muted small">{found.length ? `${found.length} ${found.length === 1 ? 'tema' : 'temas'}` : 'Ningún tema coincide. Probá con otra palabra.'}</p>
-          {found.map(topicRow)}
-        </div>
-      ) : GROUPS.map((group) => {
-        const topics = catalog.filter((t) => t.group === group);
-        if (!topics.length) return null;
-        return (
-          <details key={group} className="card group">
-            <summary>{group}<span className="aside">{topics.length} temas</span></summary>
-            {topics.map(topicRow)}
-          </details>
-        );
-      })}
     </main>
   );
 }
@@ -326,8 +220,10 @@ export function Progress({ start }: { start: (s: Session) => void }) {
     <main className="screen">
       <header className="title">
         <h1 tabIndex={-1}>Progreso</h1>
-        <p className="muted">{state.answered} respuestas en total</p>
+        <p className="muted">{state.answered} {state.answered === 1 ? 'respuesta' : 'respuestas'} en total</p>
       </header>
+
+      <Week now={Date.now()} />
 
       <section className="card">
         <h2>Tu nivel</h2>
@@ -411,7 +307,10 @@ export function Progress({ start }: { start: (s: Session) => void }) {
           <p className="muted small">{catalogTopic(state.bank, m.topicId)?.title ?? m.topicId}{m.focus ? ` · ${FOCUS_LABELS[m.focus]}` : ''}</p>
           <p>{m.prompt}</p>
           {m.answer === '(a mano)' ? <p className="muted small">Escrita a mano</p> : <p className="wrote">{m.answer || '(vacío)'}</p>}
-          <p className="model">{m.best}</p>
+          <div className="favrow">
+            <div><p className="model">{m.best}</p></div>
+            <Fav en={m.direction === 'en-es' ? m.prompt : m.best} es={m.direction === 'en-es' ? m.best : m.prompt} from="Frases" />
+          </div>
           <button type="button" className="chip" onClick={() => start({ mode: 'review', target: reviewForMistake(state, m) })}>Practicar este error</button>
         </article>
       ))}
@@ -451,7 +350,7 @@ export function Progress({ start }: { start: (s: Session) => void }) {
   );
 }
 
-export function Settings() {
+export function Settings({ onBack }: { onBack: () => void }) {
   const { state, update } = useStore();
   const [config, setConfig] = useState(loadAi);
   const [message, setMessage] = useState('');
@@ -511,7 +410,10 @@ export function Settings() {
 
   return (
     <main className="screen">
-      <header className="title"><h1 tabIndex={-1}>Ajustes</h1></header>
+      <header className="bar">
+        <button type="button" className="icon" onClick={onBack} aria-label="Volver"><Icon name="close" /></button>
+        <h1 tabIndex={-1}>Ajustes</h1>
+      </header>
 
       <section className="card">
         <h2>Práctica</h2>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FavHead } from './Fav';
 import type { Situation } from '../content/situations';
 import { explainError, MAX_ROLE_TURNS, rolePlay, rolePlayFeedback, type Fix, type Turn } from '../services/ai';
 import { loadAi } from '../services/storage';
@@ -48,8 +49,10 @@ export function RolePlay({ situation, onExit }: { situation: Situation; onExit: 
     </section>}
     <ol className="chat">
       {turns.map((turn, i) => <li key={i} className={turn.you ? 'bubble mine' : 'bubble'}>
-        <span className="muted small">{turn.you ? 'Vos' : role}</span>
-        <p lang="en">{turn.text}</p>
+        <FavHead en={turn.text} from="Conversaciones" named>
+          <span className="muted small">{turn.you ? 'Vos' : role}</span>
+          <p lang="en">{turn.text}</p>
+        </FavHead>
       </li>)}
     </ol>
     {!!turns.length && !fixes && <>

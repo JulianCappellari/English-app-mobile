@@ -1,5 +1,6 @@
 // Consignas de repaso: siempre una situación distinta de la última, nunca la frase que originó el error.
 import { conceptById } from '../../content/lab-concepts';
+import { ENTRIES } from '../../content/pronunciation-lab';
 import { sheetFor } from '../../content/lab-words';
 import { WORDS } from '../../content/words';
 import { curatedFor, TOPIC_IDS } from '../bank';
@@ -21,6 +22,8 @@ export interface Task {
   keys: string[][];
   original?: boolean;
   spelling?: string;
+  /** Se escucha y se escribe: no se muestra hasta corregir. */
+  say?: string;
 }
 
 type Line = Omit<Task, 'itemId'>;
@@ -48,7 +51,21 @@ export const needsMeaning = (finding: Finding): boolean =>
   !(finding.occurrence.pair && contains(finding.occurrence.pair.en, finding.title));
 export const includesVocabulary = (text: string, phrase: string) => contains(text, phrase);
 
+/** Lo marcado como «Me cuesta» se practica de oído; los homófonos valen con cualquiera de sus escrituras. */
+function heardTasks(id: string): Line[] {
+  const entry = ENTRIES.find((candidate) => candidate.id === id);
+  if (!entry) return [];
+  const words = [...new Set(entry.parts.map((part) => part.word))];
+  if (words.length < entry.parts.length) {
+    return entry.parts.map((part) => ({ activity: 'sentence', context: hash(part.example!), prompt: 'Escuchá la frase y escribila.',
+      say: part.example!, accepted: [part.example!], lang: 'en', keys: [] }));
+  }
+  return words.map((word) => ({ activity: 'recall', context: 'say:' + word, prompt: 'Escuchá y escribí la palabra.', say: word,
+    accepted: entry.discriminable === false ? [word, ...words.filter((other) => other !== word)] : [word], lang: 'en', keys: [] }));
+}
+
 export function tasksFor(item: Difficulty, generated: Generated[] = []): Line[] {
+  if (item.category === 'pronunciation') return heardTasks(item.key.slice('pron:'.length));
   const original = item.occurrences.flatMap(({ pair }) => pair ? [pair] : []);
   if (item.key.startsWith('understand:')) {
     const tried = new Set(original.map((pair) => normalizeKey(pair.en)));
@@ -123,6 +140,11 @@ export interface Evaluation {
 
 export function evaluate(task: Task, answer: string): Evaluation {
   const correction = correct(answer, task.accepted, task.lang);
+  // De oído, «ship» por «sheep» no es un error de tipeo: es otra palabra.
+  if (task.say && task.activity === 'recall') {
+    const outcome = task.accepted.some((word) => normalizeKey(word) === normalizeKey(answer)) ? 'right' : 'wrong';
+    return { outcome, correction: { ...correction, verdict: outcome === 'right' ? 'perfect' : 'wrong' }, targetOnly: false };
+  }
   if (task.spelling && !contains(answer, task.spelling)) {
     const verdict = correction.verdict === 'wrong' ? 'wrong' : 'close';
     return { outcome: verdict, correction: { ...correction, verdict }, targetOnly: false };

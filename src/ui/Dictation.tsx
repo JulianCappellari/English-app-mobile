@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FavHead } from './Fav';
 import { DICTATION_LEVELS } from '../domain/coach';
 import { correct, type Correction } from '../domain/correct';
 import { planDictation } from '../services/practice-plan';
@@ -32,7 +33,7 @@ export function Dictation({ onExit, onNext }: { onExit: () => void; onNext?: () 
     return () => window.speechSynthesis?.cancel();
   }, [id]);
   useEffect(() => {
-    if (result) feedback.current?.focus();
+    if (result) { window.scrollTo(0, 0); feedback.current?.focus({ preventScroll: true }); };
   }, [result]);
 
   function check(answer: string) {
@@ -56,21 +57,23 @@ export function Dictation({ onExit, onNext }: { onExit: () => void; onNext?: () 
     </header>
     {canSpeak() ? <>
       <section className="card">
-        <p>Escuchá la frase y escribí en inglés tal como la oís.</p>
+        <FavHead en={source} es={exercise.es[0]} from="Dictado"><p>Escuchá la frase y escribí en inglés tal como la oís.</p></FavHead>
         <p className="muted small">{review
           ? 'Vuelve una frase que antes no salió.'
           : `Ahora: ${DICTATION_LEVELS[level].label}. Dos aciertos seguidos las alargan; un error las acorta.`}</p>
         <Listen key={id} text={source} hideTranscript />
       </section>
-      <form onSubmit={(event) => { event.preventDefault(); if (text.trim()) check(text); }}>
-        <label className="sr-only" htmlFor="dictation">Lo que escuchaste</label>
-        <textarea id="dictation" className="paper" rows={3} value={text} readOnly={!!result} lang="en" maxLength={600}
-          spellCheck={false} autoCorrect="off" autoComplete="off" onChange={(event) => setText(event.target.value)} />
-        {!result && <div className="row">
-          <button type="submit" className="primary" disabled={!text.trim()}>Corregir</button>
-          <button type="button" className="secondary" onClick={() => check('')}>Ver la frase</button>
-        </div>}
-      </form>
+      {!result ? (
+        <form onSubmit={(event) => { event.preventDefault(); if (text.trim()) check(text); }}>
+          <label className="sr-only" htmlFor="dictation">Lo que escuchaste</label>
+          <textarea id="dictation" className="paper" rows={3} value={text} enterKeyHint="enter" lang="en" maxLength={600}
+            spellCheck={false} autoCorrect="off" autoComplete="off" onChange={(event) => setText(event.target.value)} />
+          <div className="row">
+            <button type="submit" className="primary" disabled={!text.trim()}>Corregir</button>
+            <button type="button" className="secondary" onClick={() => check('')}>Ver la frase</button>
+          </div>
+        </form>
+      ) : text.trim() && <p className="muted small">Escribiste: <span lang="en">{text}</span></p>}
       {result && <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
         <RedPen correction={result} />
         <p className="card model" lang="en">{source}</p>

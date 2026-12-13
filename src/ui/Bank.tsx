@@ -5,6 +5,7 @@ import type { Exercise } from '../domain/types';
 import { BANK_FILE_LIMIT, BANK_LABELS, BANK_SECTIONS, readBank, type PersonalBank } from '../domain/personal-bank';
 import { mergeBank, type BankChange } from '../services/bank-import';
 import { BilingualExamples } from './BankNotes';
+import { FavHead } from './Fav';
 import { Icon } from './icons';
 import { useStore } from './store';
 
@@ -50,7 +51,7 @@ function EntryDetails({ bank, section, id, title, status, detail }: Omit<BankCha
         <p>{item.description}</p>
         <ul className="notes">{item.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
       </> : <>
-        <p>{item.es.join(' · ')}</p>
+        <FavHead en={item.en[0]} es={item.es[0]} from="Mi banco" named><p>{item.es.join(' · ')}</p></FavHead>
         {item.en.length > 1 && <p className="muted small" lang="en">{item.en.slice(1).join(' · ')}</p>}
         <p><b>Cómo suena</b> · {item.pronunciation}</p>
         {item.usage && <p>{item.usage}</p>}
@@ -183,7 +184,7 @@ export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPr
           {!!preview.counts.words && <li>Palabras · {preview.counts.words}</li>}
           {!!preview.counts.sentences && <li>Frases en práctica libre · {preview.counts.sentences}</li>}
           {!!preview.counts.texts && <li>Textos · {preview.counts.texts}</li>}
-          {!!preview.counts.topics && <li>Hoy → Elegir tema · {preview.counts.topics}</li>}
+          {!!preview.counts.topics && <li>Practicar → Temas · {preview.counts.topics}</li>}
         </ul>
         {preview.counts.words + preview.counts.sentences + preview.counts.texts + preview.counts.topics > additions + updates &&
           <p className="muted small">Las frases de una palabra también aparecen en Palabras. Se guarda una sola ficha.</p>}
@@ -204,7 +205,7 @@ export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPr
 
     {hasMaterial && <section className="card">
       <h2>Material guardado</h2>
-      <p className="muted small">Este material ya está en las secciones de la app. Buscá cada tema en Hoy o practicá solo lo que importaste.</p>
+      <p className="muted small">Este material ya está en las secciones de la app. Buscá cada tema en Practicar o practicá solo lo que importaste.</p>
       {!!vocabulary && <button type="button" className="secondary" onClick={onWords}>Practicar mis palabras ({vocabulary})</button>}
       {!!bank.sentences.length && <button type="button" className="secondary" onClick={() => onPractice('sentence')}>Practicar mis frases ({bank.sentences.length})</button>}
       {!!bank.texts.length && <button type="button" className="secondary" onClick={() => onPractice('text')}>Practicar mis textos ({bank.texts.length})</button>}

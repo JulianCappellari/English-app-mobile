@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FavHead } from './Fav';
 import { topicById } from '../content/topics';
 import { grade, maxMarks, modelAnswer, PART_NAMES, PART_SIZE, PASSAGES, pickPassage, pickQuestions, shuffled, type Part, type Question } from '../domain/exam';
 import { hash, seeded } from '../domain/rng';
@@ -39,6 +40,12 @@ export function Exam({ onExit }: { onExit: () => void }) {
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0); }, [run, index, finished]);
+  // El hueco que se está respondiendo queda a la vista dentro del texto.
+  const gap = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = gap.current?.closest<HTMLElement>('.exam-context');
+    if (box && gap.current) box.scrollTop = gap.current.offsetTop - 40;
+  }, [run, index]);
 
   function begin(part?: Part) {
     const seed = Math.floor(Math.random() * 2 ** 31);
@@ -141,7 +148,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
         </header>
         {missed.map((r) => (
           <article key={r.q.id} className="card mistake">
-            <p className="muted small">Parte {r.q.part} · {topicById(r.q.topicId).title} · {r.marks}/{r.max}</p>
+            <FavHead en={modelAnswer(r.q)} note={r.q.why} from="Examen B2"><p className="muted small">Parte {r.q.part} · {topicById(r.q.topicId).title} · {r.marks}/{r.max}</p></FavHead>
             <p lang="en">{r.q.prompt}{r.q.word ? ` (${r.q.word})` : ''}</p>
             {r.answer && <p className="wrote">{r.answer}</p>}
             <p className="model" lang="en">{modelAnswer(r.q)}</p>
@@ -188,6 +195,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
         </section>
       )}
       <section className="card prompt">
+        <FavHead en={modelAnswer(question)} note={question.why} from="Examen B2"><p className="muted small">Pregunta {index + 1}</p></FavHead>
         <h1 ref={heading} tabIndex={-1} className="exam-sentence" lang="en">{question.prompt}</h1>
         {question.part === 3 && <p>Formá una palabra a partir de <span className="exam-key">{question.word}</span></p>}
         {question.part === 4 && (
@@ -208,7 +216,7 @@ export function Exam({ onExit }: { onExit: () => void }) {
                 const active = entry.id === question.id;
                 const filled = !active && run.timed ? answers[run.questions.findIndex((item) => item.id === entry.id)] : '';
                 return <span key={entry.id}>{before}
-                  <b className={active ? 'exam-key' : undefined} aria-current={active ? 'step' : undefined}>
+                  <b ref={active ? gap : undefined} className={active ? 'exam-key' : undefined} aria-current={active ? 'step' : undefined}>
                     [{start + i + 1}{filled ? ` · ${filled}` : ''}]
                   </b>{after}{' '}
                 </span>;

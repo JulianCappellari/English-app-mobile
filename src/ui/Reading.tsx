@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FavHead } from './Fav';
 import { PASSAGES, type Passage } from '../content/reading';
 import { shuffled } from '../domain/exam';
 import { seeded } from '../domain/rng';
@@ -40,9 +41,9 @@ function Quiz({ passage, listening }: { passage: Passage; listening: boolean }) 
   return <>
     {listening && !done
       ? <section className="card"><p>Escuchá y respondé sin ver el texto.</p><Listen text={passage.text} hideTranscript /></section>
-      : <section className="card"><p lang="en" className="model">{passage.text}</p></section>}
+      : <section className="card"><FavHead en={passage.text} from="Comprensión"><p className="muted small">Texto</p></FavHead><p lang="en" className="model">{passage.text}</p></section>}
     {passage.questions.map((question, i) => <section key={question.q} className="card">
-      <h2 lang="en">{question.q}</h2>
+      <FavHead en={question.q} note={`${question.options[0]}. ${question.why}`} from="Comprensión" named><h2 lang="en">{question.q}</h2></FavHead>
       <div className="stack">
         {options[i].map((option) => {
           const picked = chosen[i] === option;

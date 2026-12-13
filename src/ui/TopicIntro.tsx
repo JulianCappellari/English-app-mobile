@@ -6,6 +6,7 @@ import type { Exercise } from '../domain/types';
 import { lineExercise, promptSeen } from '../domain/bank';
 import { BilingualExamples } from './BankNotes';
 import { Listen } from './parts';
+import { Fav, FavHead } from './Fav';
 import { Icon } from './icons';
 import { useStore } from './store';
 
@@ -74,7 +75,7 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit, onWords }: {
             {words.map((word) => (
               <div key={word.id}>
                 <dt lang="en">{word.en}</dt>
-                <dd>{word.es}</dd>
+                <dd className="favrow"><div>{word.es}</div><Fav en={word.en} es={word.es} from="Palabras" named /></dd>
               </div>
             ))}
           </dl>
@@ -89,18 +90,20 @@ export function TopicIntro({ topicId, onStart, onTalk, onExit, onWords }: {
       {intro && <section className="card">
         <h2>Consejos</h2>
         <ul className="notes">{intro.tips.map((tip) => <li key={tip}>{tip}</li>)}</ul>
-        <p className="avoid">
+        <div className="avoid">
           <span>Error típico: <s lang="en">{intro.avoid[0]}</s></span>
-          <span>Mejor: <b lang="en">{intro.avoid[1]}</b></span>
-        </p>
+          <span className="favrow"><div>Mejor: <b lang="en">{intro.avoid[1]}</b></div><Fav en={intro.avoid[1]} from="Temas" named /></span>
+        </div>
       </section>}
 
       {intro && <section className="card">
         <h2>{situation ? 'Frases clave' : 'Ejemplos'}</h2>
         {intro.examples.map(([en, es]) => (
           <div key={en} className="example">
-            <p lang="en"><b>{en}</b></p>
-            <p className="muted">{es}</p>
+            <FavHead en={en} es={es} from="Temas" named>
+              <p lang="en"><b>{en}</b></p>
+              <p className="muted">{es}</p>
+            </FavHead>
             <Listen text={en} />
           </div>
         ))}

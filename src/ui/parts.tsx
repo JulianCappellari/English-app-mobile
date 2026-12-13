@@ -5,12 +5,13 @@ import { canSpeak, speak } from '../services/speech';
 import { VoicePractice } from './VoicePractice';
 import { Icon } from './icons';
 
-export function Listen({ text, hideTranscript = false }: { text: string; hideTranscript?: boolean }) {
+export function Listen({ text, hideTranscript = false, lang, onSlow }: { text: string; hideTranscript?: boolean; lang?: string; onSlow?: () => void }) {
   const [failed, setFailed] = useState(false);
   if (!canSpeak()) return null;
   const play = (slow = false) => {
     setFailed(false);
-    speak(text, slow, () => setFailed(true));
+    if (slow) onSlow?.();
+    speak(text, slow, () => setFailed(true), lang);
   };
   return (
     <span className="listen">

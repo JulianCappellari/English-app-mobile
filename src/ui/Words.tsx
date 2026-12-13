@@ -15,6 +15,7 @@ import { acceptWord, newAttemptId, recordWord, wordStats } from '../services/pro
 import type { State } from '../services/storage';
 import { Listen, Pronounce, RedPen } from './parts';
 import { BankNotes } from './BankNotes';
+import { Fav, FavHead } from './Fav';
 import { useStore } from './store';
 import { Summary } from './Summary';
 import { Icon } from './icons';
@@ -157,40 +158,10 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
           : 'Todavía no practicaste hoy en este sentido.'}</p>
         {theme === 'all' && !!imported.length && <p className="muted small">Incluye {imported.length} de Mi banco.</p>}
       </header>
-      <ul className="figures" aria-label="Estado de tus palabras en este sentido">
-        <li><b>{stats.seen}</b><span>vistas de {chosenWords.length}</span></li>
-        <li><b>{stats.weak}</b><span>por reforzar</span></li>
-        <li><b>{stats.due}</b><span>para repasar ahora</span></li>
-        <li><b>{stats.learned}</b><span>afianzadas</span></li>
-      </ul>
-      <div className="row">
-        <label className="field">
-          Tema
-          <select disabled={saving} value={theme} onChange={(e) => { setTheme(e.target.value); show(e.target.value); }}>
-            <option value="all">Todos ({words.length})</option>
-            {!!imported.length && <option value="personal">Mi banco ({imported.length})</option>}
-            {themes.map((t) => <option key={t} value={t}>{catalogTopic(state.bank, t)?.title ?? t}</option>)}
-          </select>
-        </label>
-        <label className="field">
-          Escribo en
-          <select disabled={saving} value={reverse ? 'es' : 'en'} onChange={(e) => {
-            const toSpanish = e.target.value === 'es';
-            setReverse(toSpanish);
-            show(theme, toSpanish ? 'en-es' : 'es-en');
-          }}>
-            <option value="en">Inglés</option>
-            <option value="es">Español</option>
-          </select>
-        </label>
-      </div>
-
-      <WordPicker key={theme} words={chosenWords} disabled={saving} onPick={(entry) => {
-        show(theme, direction, undefined, entry);
-        requestAnimationFrame(() => input.current?.focus());
-      }} />
       <section className="card prompt">
-        <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {catalogTopic(state.bank, shownTopic)?.title}</p>
+        <FavHead en={word.en} es={word.es} note={word.note} from="Palabras">
+          <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {catalogTopic(state.bank, shownTopic)?.title}</p>
+        </FavHead>
         <h2 className="word" lang={reverse ? 'en' : 'es'}>{reverse ? word.en : word.es}</h2>
         {reverse && <Listen text={word.en} />}
         {stuck && <div className="support">
@@ -202,8 +173,6 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         </div>}
       </section>
 
-      {!result && !stats.learned && <p className="muted small">Una palabra queda afianzada cuando la acertás dos veces, con un día o más entre una y otra.</p>}
-
       <form onSubmit={(e) => {
         e.preventDefault();
         if (saving) return;
@@ -212,7 +181,7 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
       }}>
         <label className="sr-only" htmlFor="word">Tu respuesta</label>
         <input
-          ref={input} id="word" className="paper" value={text} readOnly={!!result} maxLength={80} autoCapitalize="none" autoCorrect="off" lang={reverse ? 'es' : 'en'}
+          ref={input} id="word" className="paper" enterKeyHint="send" value={text} readOnly={!!result} maxLength={80} autoCapitalize="none" autoCorrect="off" lang={reverse ? 'es' : 'en'}
           spellCheck={false} autoComplete="off" placeholder={reverse ? 'En español…' : 'En inglés…'} onChange={(e) => setText(e.target.value)}
         />
         {!result && (
@@ -243,6 +212,42 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
           </div>
         )}
       </form>
+      <details className="card">
+        <summary><span>{theme === 'all' ? 'Todos los temas' : theme === 'personal' ? 'Mi banco' : catalogTopic(state.bank, theme)?.title ?? theme}</span> <span className="aside">{reverse ? 'escribo en español' : 'escribo en inglés'}</span></summary>
+        <ul className="figures compact" aria-label="Estado de tus palabras en este sentido">
+          <li><b>{stats.seen}</b><span>vistas de {chosenWords.length}</span></li>
+          <li><b>{stats.weak}</b><span>por reforzar</span></li>
+          <li><b>{stats.due}</b><span>para repasar ahora</span></li>
+          <li><b>{stats.learned}</b><span>afianzadas</span></li>
+        </ul>
+        <div className="row">
+          <label className="field">
+            Tema
+            <select disabled={saving} value={theme} onChange={(e) => { setTheme(e.target.value); show(e.target.value); }}>
+              <option value="all">Todos ({words.length})</option>
+              {!!imported.length && <option value="personal">Mi banco ({imported.length})</option>}
+              {themes.map((t) => <option key={t} value={t}>{catalogTopic(state.bank, t)?.title ?? t}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            Escribo en
+            <select disabled={saving} value={reverse ? 'es' : 'en'} onChange={(e) => {
+              const toSpanish = e.target.value === 'es';
+              setReverse(toSpanish);
+              show(theme, toSpanish ? 'en-es' : 'es-en');
+            }}>
+              <option value="en">Inglés</option>
+              <option value="es">Español</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted small">Una palabra queda afianzada cuando la acertás dos veces, con un día o más entre una y otra.</p>
+      </details>
+
+      <WordPicker key={theme} words={chosenWords} disabled={saving} onPick={(entry) => {
+        show(theme, direction, undefined, entry);
+        requestAnimationFrame(() => input.current?.focus());
+      }} />
     </main>
   );
 }
@@ -266,15 +271,18 @@ function WordPicker({ words, disabled, onPick }: { words: Word[]; disabled: bool
       }} />
     </label>
     {!matches.length && <p role="status">No hay coincidencias en este tema.</p>}
-    {matches.slice(0, limit).map((word) => <button type="button" key={word.id} className="row-link" disabled={disabled}
-      onClick={() => {
-        if (details.current) details.current.open = false;
-        onPick(word);
-      }}>
-      <span lang="en">{word.en}</span>
-      {word.personal && <small className="muted">Mi banco</small>}
-      <Icon name="chevron" size={18} />
-    </button>)}
+    {matches.slice(0, limit).map((word) => <div key={word.id} className="favrow">
+      <button type="button" className="row-link" disabled={disabled}
+        onClick={() => {
+          if (details.current) details.current.open = false;
+          onPick(word);
+        }}>
+        <span lang="en">{word.en}</span>
+        {word.personal && <small className="muted">Mi banco</small>}
+        <Icon name="chevron" size={18} />
+      </button>
+      <Fav en={word.en} es={word.es} note={word.note} from="Palabras" named />
+    </div>)}
     {matches.length > limit && <button type="button" className="secondary" onClick={() => setLimit(limit + 20)}>Mostrar más</button>}
   </details>;
 }

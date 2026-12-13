@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FavHead } from '../Fav';
 import { conceptById } from '../../content/lab-concepts';
 import { sheetFor } from '../../content/lab-words';
 import { analyzeAnswer, consultedFindings } from '../../domain/lab/analyze';
@@ -9,7 +10,7 @@ import { evaluate, nextTask, splitSentences, tasksFor, type Evaluation, type Tas
 import { explainError, transcribe } from '../../services/ai';
 import { newAttemptId } from '../../services/progress';
 import { loadAi } from '../../services/storage';
-import { Handwriting, Pronounce, RedPen, type HandwritingHandle } from '../parts';
+import { Handwriting, Listen, Pronounce, RedPen, type HandwritingHandle } from '../parts';
 import { useStore } from '../store';
 import { ConceptHelp, Marker, markedFragments, SavedFindings, type Marks } from './shared';
 import { Icon } from '../icons';
@@ -19,7 +20,7 @@ interface Step { tasks: Task[]; paragraph: boolean }
 function plan(items: Difficulty[], paragraph: boolean, generated: Parameters<typeof nextTask>[1]): Step[] {
   const tasks = items.flatMap((item) => nextTask(item, generated) ?? []);
   if (!paragraph) return tasks.map((task) => ({ tasks: [task], paragraph: false }));
-  const sentences = tasks.filter((task) => task.activity === 'sentence').slice(0, 3);
+  const sentences = tasks.filter((task) => task.activity === 'sentence' && !task.say).slice(0, 3);
   return sentences.length > 1 ? [{ tasks: sentences, paragraph: true }] : [];
 }
 
@@ -166,8 +167,13 @@ function SessionStep({ step, title, position, onExit, onDone }: {
       </header>
 
       <section className="card prompt">
-        <p className="muted small">{instruction}</p>
+        <FavHead from="Mis dificultades"
+          en={step.tasks.map((task) => lang === 'en' ? task.accepted[0] : task.prompt).join(' ')}
+          es={first.say ? item?.meaning : step.tasks.map((task) => lang === 'en' ? task.prompt : task.accepted[0]).join(' ')}>
+          <p className="muted small">{instruction}</p>
+        </FavHead>
         <h1 ref={heading} tabIndex={-1} lang={lang === 'en' ? 'es' : 'en'} className={step.paragraph ? 'long' : ''}>{step.tasks.map((task) => task.prompt).join(' ')}</h1>
+        {first.say && !graded && <Listen key={first.say} text={first.say} lang={state.accent} hideTranscript />}
       </section>
 
       {!graded && <>
@@ -201,7 +207,7 @@ function SessionStep({ step, title, position, onExit, onDone }: {
         </div>
         {help && item && <section className="card" aria-live="polite">
           <p className="muted small">Con ayuda cuenta como práctica, no como recordado.</p>
-          <p className="rule">{conceptById(item.conceptId)?.rule ?? sheetFor(item.title)?.note ?? (first.activity === 'recognize' ? item.title : `Empieza con «${item.title.slice(0, 2)}…»`)}</p>
+          <p className="rule">{conceptById(item.conceptId)?.rule ?? sheetFor(item.title)?.note ?? (first.activity === 'recognize' ? item.title : `Empieza con «${(first.say ? first.accepted[0].slice(0, 1) : item.title.slice(0, 2))}…»`)}</p>
         </section>}
       </>}
 
@@ -224,6 +230,7 @@ function SessionStep({ step, title, position, onExit, onDone }: {
               </>}
               <h4>Forma adecuada</h4>
               <p className="model" lang={result.task.lang}>{result.task.accepted[0]}</p>
+              {result.task.say && <Listen text={result.task.say} lang={state.accent} />}
               {!right && concept && <ConceptHelp concept={concept} repeated={(target?.srs.lapses ?? 0) > 0 || (target?.occurrences.length ?? 0) >= 3} />}
               {concept && right && <details><summary>Repasar la regla</summary><ConceptHelp concept={concept} /></details>}
               {sheet && <>

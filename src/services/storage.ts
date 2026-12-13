@@ -1,4 +1,6 @@
 import { TOPICS } from '../content/topics';
+import { ACCENTS, type Accent } from '../content/ipa';
+import { MAX_FAVORITES, NOTE_LIMIT, TEXT_LIMIT, type Favorite } from '../domain/favorites';
 import { decodeLab } from '../domain/lab/decode';
 import { emptyLab, type Lab } from '../domain/lab/model';
 import type { IssueType } from '../domain/correct';
@@ -94,11 +96,22 @@ export interface State {
   lesson: Lesson | null;
   /** Permiso para reconocer voz (el audio lo procesa el navegador, fuera del teléfono). */
   speech: boolean;
+  /** Acento de referencia del laboratorio de pronunciación. */
+  accent: Accent;
   /** Consignas marcadas como «suena rara». */
   flagged: string[];
   /** Cada repaso de palabra: tarjeta, momento, nota y días desde el anterior. Sirve para ajustar FSRS más adelante. */
   revlog: Review[];
+  /** Repasos de False Friends Lab y Pronunciation Lab, por concepto y habilidad. */
+  labCards: Record<string, WordCard>;
+  /** Lo que confundiste o marcaste en los laboratorios. */
+  labMarks: Record<string, LabMark>;
+  /** «Mis favoritos»: lo que guardaste a mano, lo más nuevo primero. */
+  favorites: Favorite[];
 }
+
+/** `ok`: situaciones (un bit cada una) en las que se escribió bien sin ayuda. */
+export interface LabMark { errors: number; saved: boolean; at: number; ok?: number }
 
 export type Review = [card: string, at: number, grade: 1 | 3, elapsedDays: number];
 export const MAX_REVLOG = 5000;
@@ -110,12 +123,13 @@ export const initialState = (): State => ({
   version: 1, direction: 'en-es', entryMode: 'keyboard', goal: 15, answered: 0, seen: [], skills: {}, directionSkills: {}, retries: [], words: {},
   mistakes: [], attempts: [], listening: [], accepted: {}, streak: { day: '', count: 0 }, today: { day: '', count: 0 },
   lab: emptyLab(), bank: emptyBank(), days: {}, structures: {}, contrasts: {}, exam: null, workshop: {}, confused: [],
-  confusions: {}, onboarded: false, placement: null, backup: { at: 0, answered: 0 }, lesson: null, speech: false, flagged: [], revlog: [],
+  confusions: {}, onboarded: false, placement: null, backup: { at: 0, answered: 0 }, lesson: null, speech: false, accent: 'en-US', flagged: [], revlog: [], labCards: {}, labMarks: {}, favorites: [],
 });
 
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const isString = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max;
 const nonnegative = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+const isAccent = (x: unknown): x is Accent => typeof x === 'string' && Object.hasOwn(ACCENTS, x);
 const count = (x: unknown): x is number => nonnegative(x) && Number.isSafeInteger(x);
 const timestamp = (x: unknown): x is number => count(x) && x <= 8.64e15;
 const isDirection = (x: unknown): x is Direction => x === 'es-en' || x === 'en-es';
@@ -174,6 +188,12 @@ const isLesson = (x: unknown): x is Lesson | null => x === null || (isObject(x) 
     LESSON_KINDS.some((kind) => kind === item.kind) && isString(item.ref, 160) && isString(item.why, 200)));
 const isReview = (x: unknown): x is Review => Array.isArray(x) && x.length === 4 && isString(x[0], 140) && timestamp(x[1]) &&
   (x[2] === 1 || x[2] === 3) && nonnegative(x[3]);
+const isLabMark = (x: unknown): x is LabMark => isObject(x) && count(x.errors) && typeof x.saved === 'boolean' && timestamp(x.at) &&
+  (x.ok === undefined || (count(x.ok) && (x.ok as number) < 256));
+const isFavorite = (x: unknown): x is Favorite => isObject(x) && isString(x.id, 40) && !!x.id && isString(x.en, TEXT_LIMIT) && !!x.en &&
+  isString(x.es, TEXT_LIMIT) && isString(x.from, 60) && (x.note === undefined || isString(x.note, NOTE_LIMIT)) && timestamp(x.at);
+const isLabId = (id: string) => /^(?:ff|pr|vb):[a-z0-9-]{1,60}$/.test(id);
+const isLabKey = (id: string) => /^(?:ff|pr|vb):[a-z0-9-]{1,60}:[a-z]{1,10}$/.test(id);
 const isAccepted = (x: unknown): x is string[] => Array.isArray(x) && x.every((value) => isString(value, 1500) && !!value.trim());
 const isSeen = (x: unknown): x is string => typeof x === 'string' &&
   ((x.length <= 36 && /^(?:(?:en-es|es-en|dictation):[a-z0-9]+:)?[a-z0-9]+$/.test(x)) ||
@@ -184,7 +204,7 @@ const isWordKey = (id: string) => (/^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.te
 
 /** Campos que los respaldos anteriores no traen. */
 const ADDED_LATER = new Set<keyof State>(['attempts', 'listening', 'directionSkills', 'entryMode', 'days', 'structures', 'contrasts', 'exam', 'workshop', 'confused',
-  'confusions', 'onboarded', 'placement', 'backup', 'lesson', 'speech', 'flagged', 'revlog']);
+  'confusions', 'onboarded', 'placement', 'backup', 'lesson', 'speech', 'accent', 'flagged', 'revlog', 'labCards', 'labMarks', 'favorites']);
 
 function decode(raw: unknown, strict: boolean): State {
   const base = initialState();
@@ -266,8 +286,12 @@ function decode(raw: unknown, strict: boolean): State {
     backup: scalar('backup', isBackup, base.backup),
     lesson: scalar('lesson', isLesson, null),
     speech: scalar('speech', isBoolean, false),
+    accent: scalar('accent', isAccent, 'en-US'),
     flagged: list('flagged', (value): value is string => isString(value, 80) && !!value).slice(-100),
     revlog: list('revlog', isReview).slice(-MAX_REVLOG),
+    labCards: map('labCards', isWordCard, isLabKey),
+    labMarks: map('labMarks', isLabMark, isLabId),
+    favorites: list('favorites', isFavorite).slice(0, MAX_FAVORITES),
   };
 }
 

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { FavHead } from './Fav';
 import type { Concept } from '../content/lab-concepts';
 import { checkProduction, type ProductionCheck } from '../domain/production';
 import { explainError, reviewSentence, type SentenceReview } from '../services/ai';
@@ -61,6 +62,7 @@ export function OwnSentence({ concept, onDone }: { concept: Concept; onDone: () 
         {!check.long && <li>✗ Probá una frase un poco más completa.</li>}
         {check.problems.map((problem) => <li key={problem.id}>✗ {problem.explain} ({problem.right})</li>)}
       </ul>
+      <FavHead en={review && !review.correct ? review.corrected : text} note={concept.title} from="Mis frases"><p className="small">Guardar mi frase</p></FavHead>
       <p className="muted small">Revisé la estructura y los errores típicos: eso no garantiza que toda la frase esté bien.{!config.key && ' Con la IA (en Ajustes) tenés una corrección completa.'}</p>
       {config.key && !review && <button type="button" className="secondary" disabled={busy} onClick={() => void askAi()}>
         {busy ? 'Consultando…' : 'Corrección completa (envía la frase a Claude)'}

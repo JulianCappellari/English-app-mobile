@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FavHead } from './Fav';
 import { conceptById } from '../content/lab-concepts';
 import { wordAnswers, type Word } from '../content/words';
 import { findFreshExercise, sentenceTopicIds } from '../domain/bank';
@@ -125,7 +126,7 @@ function WordStep({ word, reverse, onNext }: { word: Word; reverse: boolean; onN
   }
 
   return <section className="card">
-    <p className="muted small">{reverse ? 'Decí en español:' : 'Decí en inglés:'}</p>
+    <FavHead en={word.en} es={word.es} note={word.note} from="Palabras"><p className="muted small">{reverse ? 'Decí en español:' : 'Decí en inglés:'}</p></FavHead>
     <h2 lang={reverse ? 'en' : 'es'}>{reverse ? word.en : word.es}</h2>
     {reverse && <Listen text={word.en} />}
     <form onSubmit={(event) => { event.preventDefault(); check(); }}>

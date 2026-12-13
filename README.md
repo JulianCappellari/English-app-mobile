@@ -43,12 +43,12 @@ Para agregar oraciones: una línea `inglés | español | otra traducción válid
 
 ## Mi banco
 
-En **Hoy → Más formas de practicar → Mi banco → Elegir archivo JSON** elegí un JSON desde el dispositivo. La vista previa muestra altas, actualizaciones, duplicados, errores y dónde vas a practicar. **Confirmar importación** agrega el material sin reemplazar tus respuestas ni repasos. La app puede importar y practicar sin conexión después de una carga previa.
+En **Practicar → Mi banco → Elegir archivo JSON** elegí un JSON desde el dispositivo. La vista previa muestra altas, actualizaciones, duplicados, errores y dónde vas a practicar. **Confirmar importación** agrega el material sin reemplazar tus respuestas ni repasos. La app puede importar y practicar sin conexión después de una carga previa.
 
 - **Palabras** incluye el vocabulario importado en Todos y en el tema correspondiente. Podés buscar en ambos idiomas o filtrar por Mi banco. Usá `words` para expresiones de varias palabras como *bring up*.
 - **Practicar libre** y **Elegir tema** incluyen las frases. Las frases de una sola palabra como *Really?* también aparecen en Palabras si todas sus respuestas caben en 80 caracteres. Se reutiliza la ficha del curso cuando coincide la traducción. Esta vista también funciona con archivos ya cargados.
 - **Textos** mezcla los textos importados con los del curso. En cada tema podés practicar el material importado por separado. Las frases también pueden salir en **Dictado** y **Clase de hoy** según su longitud y el objetivo del ejercicio.
-- **Hoy → Elegir tema** permite buscar por título o por el contenido importado en inglés y español.
+- **Practicar → Temas** permite buscar por título o por el contenido importado en inglés y español.
 
 Usá **Descargar JSON de ejemplo** para preparar un lote con este formato. Un archivo lleva `"format": "puli-bank"`, `"version": 1` y las listas `topics`, `words`, `sentences` y `texts` que necesites.
 
@@ -83,6 +83,21 @@ Pestaña **Dificultades**: reúne lo que escribiste mal, lo que marcaste como «
 - **Gramática**, **prueba de nivel**, **informe semanal** (Progreso), **redacción B2** y **comprensión** con preguntas.
 - **Conversaciones** que siguen distinto según lo que contestás. Con clave de IA, además, charla libre.
 - **Responder hablando** está apagado por defecto: el audio lo procesa el servicio de voz del navegador.
+
+## Laboratorios
+
+En **Practicar** (y en los accesos de **Hoy**) hay dos laboratorios y la práctica de verbos, sin clave de IA y sin conexión. Cada destreza tiene su propio repaso espaciado y se guarda en el respaldo.
+
+- **Verbos:** los más usados, para escribir el pasado o el infinitivo. Regulares e irregulares, con ejemplo y regla. La lista está en `src/content/verbs.ts`.
+
+- **Falsos amigos:** 196 fichas con buscador y filtros. Cada ficha trae tres situaciones y una frase trampa. Primero la entendés (leyendo y de oído), después detectás el error y completás, y al final la traducís o reescribís la frase mal dicha. Si al traducir confundís una palabra, la ficha vuelve a tus repasos. El material no tiene revisión lexicográfica independiente.
+- **Pronunciación:** pares parecidos, escritura engañosa, terminaciones, sílaba fuerte, contexto, «¿Suenan igual?», lectura de símbolos fonéticos y «Hablar y compararme». Podés elegir acento de EE. UU. o británico; las pistas en letras son de EE. UU. y la voz es la del dispositivo. Lo que marcás «Me cuesta» entra en Mis dificultades. La app no puntúa tu pronunciación.
+
+El banco está en `src/content/false-friends.json` sus situaciones en `false-friends-contexts*.ts` y el catálogo de pronunciación en `pronunciation-lab.ts`, con los símbolos en `ipa.ts` y los pares de «¿Suenan igual?» en `same-sound.ts`.
+
+## Mis favoritos
+
+Tocá la estrella en cualquier frase, palabra o ejercicio para tenerlo a mano, te haya salido bien o mal. Entrás desde **Hoy** o **Practicar**: podés buscarlos, filtrarlos por sección y repasarlos escribiendo en inglés o como tarjetas. Ese repaso es libre y no cambia tus notas. Van incluidos en el respaldo.
 
 ## IA (opcional)
 

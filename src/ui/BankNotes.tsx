@@ -1,10 +1,13 @@
 import { matchingCorrection, type BilingualExample, type LearningNotes } from '../domain/personal-bank';
 import type { Direction } from '../domain/types';
+import { FavHead } from './Fav';
 
 export function BilingualExamples({ examples }: { examples: BilingualExample[] }) {
   return examples.map(({ en, es }, index) => <div className="example" key={index}>
-    <p lang="en">{en}</p>
-    <p className="muted">{es}</p>
+    <FavHead en={en} es={es} from="Ejemplos" named>
+      <p lang="en">{en}</p>
+      <p className="muted">{es}</p>
+    </FavHead>
   </div>);
 }
 

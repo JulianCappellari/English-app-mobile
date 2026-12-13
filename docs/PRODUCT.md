@@ -26,13 +26,19 @@
 | RF16 | Explicar el error | El cambio de sentido se marca mal; los errores típicos citan la regla; ninguna regla dispara sobre una respuesta aceptada |
 | RF17 | Medir el nivel | Prueba adaptativa de 10 a 20 ítems, presentada como estimación y no como certificación |
 | RF18 | Hacer producir | Frase propia, redacción y conversación; sin IA se revisan estructura y errores típicos y se dice que no es una corrección completa |
+| RF19 | Aprender falsos amigos | 196 fichas con buscador y tres situaciones cada una; reconocer, inglés → español, escuchar, completar, detectar el error, traducir y reescribir; se afianza escribiéndola en dos situaciones y fechas separadas; nunca se marca un uso válido |
+| RF21 | Aprender verbos comunes | 116 verbos ordenados por uso; escribir pasado o infinitivo; regulares e irregulares; ejemplo y regla al corregir; los nuevos entran en orden |
+| RF22 | Encontrar qué practicar en el celular | «Hoy» muestra lo de ahora y «Practicar» todo por habilidad; sin desborde a 320 y 375 px |
+| RF20 | Pronunciación y oído | Catálogo del manual con pistas en-US y símbolos fonéticos en-US/en-GB, escucha, «¿suenan igual?», símbolos, escritura, terminaciones, sílaba fuerte, contexto y grabación comparativa; «Me cuesta» pasa a Mis dificultades; sin puntajes de pronunciación |
+| RF23 | Guardar favoritos a mano | Estrella en frases, palabras y ejercicios, saliera bien o mal; «Mis favoritos» junta también las dificultades con estrella; buscar, filtrar, quitar y repasar escribiendo o con tarjetas, sin cambiar notas ni fechas; hasta 1000; viaja en el respaldo |
 
 **No funcionales.** Práctica local sin IA ni servidor propio. La IA es opcional y envía el trazo o el texto al proveedor sólo al pedirla. El dictado y el audio dependen de las voces disponibles en el dispositivo. La grabación vive en la pantalla y requiere permiso de micrófono.
 
 ## Decisiones
 - **PWA (React + TS + Vite)** frente a React Native o Flutter: una sola persona, sin tiendas ni backend, instalable y offline.
 - **Corrector local + IA opcional:** gratis e inmediato por defecto; la IA cubre traducciones libres y manuscrito.
-- **Pronunciación británica** (vocabulario del curso).
+- **Pronunciación británica** (vocabulario del curso). Los laboratorios arrancan en en-US, el acento de las pistas del manual, y permiten elegir británico.
+- **Laboratorios** (T-037): repaso FSRS en `labCards`, separado de las palabras para no alterar sus cifras; catálogos compilados en la app, el progreso se guarda por identificador estable.
 
 ## «Mis dificultades»: diseño
 - `src/domain/lab/` (modelo y agenda, detección, consignas, importación, validación) es lógica pura; `src/services/docx.ts` lee Word sin librerías.
@@ -49,6 +55,9 @@
 - La enumeración del banco produjo 141.711 consignas cortas distintas en inglés y 124 textos repartidos en los 74 temas. Se agregaron 132 modelos y 11 textos a los temas con menos variedad. El [informe de auditoría](AUDITORIA_APRENDIZAJE.md) documenta una versión anterior.
 - Las oraciones generadas combinan piezas curadas; alguna puede sonar poco habitual.
 - La grafía de pronunciación es una aproximación. Se probaron casos contextuales y la captura de voz, y falta validación audible con usuarios en dispositivos físicos.
+
+- Falsos amigos: tres situaciones y una frase trampa por ficha (doce no tienen trampa porque no hay un calco directo). Las traducciones se eligen entre dos opciones, no se escriben. Ni el banco ni las frases propias tienen revisión lexicográfica o de un hablante nativo.
+- Pronunciación: las pistas en letras siguen en-US también con acento británico; los símbolos fonéticos no se cotejaron con un diccionario; la voz británica depende del dispositivo; audio y micrófono sin probar en un teléfono.
 
 ## Siguiente
 Validar el temario original y la práctica con usuarios en Android e iPhone. Si se publica para varios alumnos, intermediar el proveedor de IA con un servicio que controle el acceso y el consumo.

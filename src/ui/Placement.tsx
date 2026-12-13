@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FavHead } from './Fav';
 import { PLACEMENT_ITEMS } from '../content/placement-items';
 import { correct } from '../domain/correct';
 import { estimate, finished, levelLabel, nextItem, type Answered } from '../domain/placement';
@@ -50,7 +51,9 @@ export function Placement({ onExit, onDone }: { onExit: () => void; onDone?: () 
       </section>
       <button type="button" className="primary" onClick={onDone ?? onExit}>Listo</button>
     </> : <section className="card">
-      <p className="muted small">{item.options ? 'Completá la oración.' : 'Decí en inglés:'}</p>
+      <FavHead en={item.options ? item.prompt.replace('___', item.answers[0]) : item.answers[0]} es={item.options ? '' : item.prompt} from="Prueba de nivel">
+        <p className="muted small">{item.options ? 'Completá la oración.' : 'Decí en inglés:'}</p>
+      </FavHead>
       <h2 lang={item.options ? 'en' : 'es'}>{item.prompt}</h2>
       {options ? <div className="stack">
         {options.map((option) => <button key={option} type="button" className="secondary" lang="en" onClick={() => answer(option)}>{option}</button>)}

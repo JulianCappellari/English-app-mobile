@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FavHead } from './Fav';
 import { correct } from '../domain/correct';
 import { workshopTasks } from '../domain/workshop';
 import { recordWorkshop } from '../services/progress';
@@ -51,7 +52,9 @@ export function Workshop({ onExit }: { onExit: () => void }) {
         <span className="count">{index + 1}/{tasks.length}</span>
       </header>
       <section className="card prompt">
-        <p className="muted small">{task.kind === 'cloze' ? 'Completá la palabra que te faltó.' : 'Esta frase la escribiste vos. Corregila.'}</p>
+        <FavHead en={task.lang === 'en' ? task.best : task.prompt} es={task.lang === 'en' ? task.prompt : task.best} from="Frases">
+          <p className="muted small">{task.kind === 'cloze' ? 'Completá la palabra que te faltó.' : 'Esta frase la escribiste vos. Corregila.'}</p>
+        </FavHead>
         <p>{task.prompt}</p>
         {task.kind === 'cloze'
           ? <h1 lang="en">{task.before}___{task.after}</h1>
@@ -59,7 +62,7 @@ export function Workshop({ onExit }: { onExit: () => void }) {
       </section>
       <form onSubmit={(event) => { event.preventDefault(); check(); }}>
         <label className="sr-only" htmlFor="fix">Tu respuesta</label>
-        <input id="fix" className="paper" value={text} readOnly={right !== null} maxLength={1500} autoCapitalize="none" autoCorrect="off"
+        <input id="fix" className="paper" enterKeyHint="send" value={text} readOnly={right !== null} maxLength={1500} autoCapitalize="none" autoCorrect="off"
           spellCheck={false} autoComplete="off" lang={task.kind === 'cloze' ? 'en' : task.lang}
           placeholder={task.kind === 'cloze' ? 'La palabra…' : 'La frase corregida…'} onChange={(event) => setText(event.target.value)} />
         {right === null && <button type="submit" className="primary" disabled={!text.trim()}>Corregir</button>}

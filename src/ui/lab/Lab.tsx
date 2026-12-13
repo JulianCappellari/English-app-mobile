@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../icons';
 import { conceptById } from '../../content/lab-concepts';
 import { seedLab } from '../../content/lab-seed';
 import { sheetFor } from '../../content/lab-words';
@@ -66,11 +67,14 @@ function Summary({ start, open }: { start: (session: Session) => void; open: (id
       <section className="card">
         <p className="rule">{recommendation(practice, now)}</p>
         <button type="button" className="primary" disabled={!ready.some((item) => item.nature !== 'pending' && !item.paused)} onClick={() => start({ mode: 'lab', kind: 'smart' })}>Repasar ahora</button>
-        <div className="row">
-          {(Object.keys(SESSION_LABELS) as SessionMode[]).filter((mode) => mode !== 'smart').map((mode) => (
-            <button key={mode} type="button" className="chip" onClick={() => start({ mode: 'lab', kind: mode })}>{SESSION_LABELS[mode]}</button>
-          ))}
-        </div>
+        <details>
+          <summary>Otras formas de repasar</summary>
+          <div className="row">
+            {(Object.keys(SESSION_LABELS) as SessionMode[]).filter((mode) => mode !== 'smart').map((mode) => (
+              <button key={mode} type="button" className="chip" onClick={() => start({ mode: 'lab', kind: mode })}>{SESSION_LABELS[mode]}</button>
+            ))}
+          </div>
+        </details>
       </section>
       <button type="button" className="card link" onClick={() => start({ mode: 'import' })}>
         <b>Importar una traducción</b>
@@ -82,7 +86,7 @@ function Summary({ start, open }: { start: (session: Session) => void; open: (id
       </section>}
       <section className="card">
         <h2>Cómo venís</h2>
-        <ul className="figures">{figures.map(([value, label]) => <li key={label}><b>{value}</b><span>{label}</span></li>)}</ul>
+        <ul className="figures compact">{figures.map(([value, label]) => <li key={label}><b>{value}</b><span>{label}</span></li>)}</ul>
         {weeks.length ? <ul className="mastery">
           {weeks.map((week) => (
             <li key={week.ago}>
@@ -201,7 +205,8 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
   const concept = conceptById(item.conceptId);
   const sheet = sheetFor(item.title);
   const tasks = useMemo(() => tasksFor(item, state.lab.generated), [item, state.lab.generated]);
-  const english = sheet?.example[0] ?? concept?.examples[0][0] ?? (item.type !== 'grammar' ? item.title : '');
+  const heard = item.category === 'pronunciation';
+  const english = heard ? item.title.replaceAll(' / ', ', ') : sheet?.example[0] ?? concept?.examples[0][0] ?? (item.type !== 'grammar' ? item.title : '');
 
   useEffect(() => {
     heading.current?.focus();
@@ -234,8 +239,8 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
       <header className="bar">
         <button type="button" className="icon" aria-label="Volver al banco" onClick={onBack}>←</button>
         <span className="topic">{CATEGORIES[item.category]}</span>
-        <button type="button" className="icon" aria-pressed={item.favorite} aria-label="Favorita"
-          onClick={() => void update((latest) => ({ lab: editItem(latest.lab, item.id, { favorite: !item.favorite }) }))}>{item.favorite ? '★' : '☆'}</button>
+        <button type="button" className="fav" aria-pressed={item.favorite} aria-label="Favorita"
+          onClick={() => void update((latest) => ({ lab: editItem(latest.lab, item.id, { favorite: !item.favorite }) }))}><Icon name="star" /></button>
       </header>
 
       <section className="card prompt">
@@ -301,13 +306,13 @@ function Detail({ item, start, onBack }: { item: Difficulty; start: (session: Se
         </ul>}
       </section>
 
-      {config.key && <section className="card">
+      {config.key && !heard && <section className="card">
         <button type="button" disabled={busy} onClick={() => void generate()}>{busy ? 'Generando…' : 'Pedir ejemplos nuevos a Claude'}</button>
         <p className="muted small">Se envían esta expresión y las consignas ya usadas. La corrección sigue siendo revisable.</p>
         {message && <p className="small" role="status">{message}</p>}
       </section>}
 
-      <AddPracticeExample item={item} />
+      {!heard && <AddPracticeExample item={item} />}
 
       <section className="card">
         {!editing ? <div className="row">

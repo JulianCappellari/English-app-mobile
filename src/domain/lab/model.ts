@@ -6,6 +6,7 @@ export const CATEGORIES = {
   modals: 'Modales y auxiliares', comparatives: 'Comparativos', quantifiers: 'Cuantificadores', phrasal: 'Phrasal verbs',
   vocabulary: 'Vocabulario', literal: 'Traducción literal', confusables: 'Palabras que se confunden', agreement: 'Concordancia y plurales',
   pronouns: 'Pronombres', order: 'Orden de palabras', conditionals: 'Condicionales', meaning: 'Sentido y datos', spelling: 'Ortografía',
+  pronunciation: 'Pronunciación',
 } as const;
 export type Category = keyof typeof CATEGORIES;
 export const REVIEW_PRIORITY_LABELS = { high: 'Alta', medium: 'Media', low: 'Baja' } as const;

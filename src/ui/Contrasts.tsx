@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FavHead } from './Fav';
 import { catalogWords } from '../domain/catalog';
 import { contrastSession } from '../domain/contrast';
 import { personalContrasts } from '../domain/personal-contrasts';
@@ -44,7 +45,9 @@ export function Contrasts({ onExit }: { onExit: () => void }) {
         <span className="count">{index + 1}/{turns.length}</span>
       </header>
       <section className="card prompt">
-        <p className="muted small">¿Cuál va?</p>
+        <FavHead en={item.text.includes('___') ? item.text.replace('___', contrast.options[item.answer]) : `${item.text} → ${contrast.options[item.answer]}`} note={item.why} from="Contrastes">
+          <p className="muted small">¿Cuál va?</p>
+        </FavHead>
         <h1 lang={item.text.startsWith('«') ? 'es' : 'en'}>{item.text}</h1>
       </section>
       <div className="row" role="group" aria-label="Opciones">

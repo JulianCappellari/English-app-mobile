@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FavHead } from './Fav';
 import { conceptById, CONCEPTS, type Concept } from '../content/lab-concepts';
 import { MAL_RULES } from '../content/mal-rules';
 import { correct, type Correction } from '../domain/correct';
@@ -21,11 +22,11 @@ export function ConceptSheet({ concept }: { concept: Concept }) {
       <p className="rule"><b>{concept.rule}</b></p>
       <p>{concept.why}</p>
       <p className="muted"><b>Cómo pensarlo:</b> {concept.think}</p>
-      <ul className="notes">{concept.examples.map(([en, spanish]) => <li key={en}><b lang="en">{en}</b><br /><span className="muted">{spanish}</span></li>)}</ul>
+      <ul className="notes">{concept.examples.map(([en, spanish]) => <li key={en}><FavHead en={en} es={spanish} from="Gramática" named><b lang="en">{en}</b><br /><span className="muted">{spanish}</span></FavHead></li>)}</ul>
     </section>
     {!!mistakes.length && <section className="card why">
       <h2>Errores típicos</h2>
-      {mistakes.map((rule) => <p key={rule.id} className="contrast-pair"><span className="bad" lang="en">✗ {rule.wrong}</span><span className="good" lang="en">✓ {rule.right}</span></p>)}
+      {mistakes.map((rule) => <FavHead key={rule.id} en={rule.right} from="Gramática" named><p className="contrast-pair"><span className="bad" lang="en">✗ {rule.wrong}</span><span className="good" lang="en">✓ {rule.right}</span></p></FavHead>)}
     </section>}
   </>;
 }
@@ -51,7 +52,7 @@ export function ConceptPractice({ concept, count = 3, onDone }: { concept: Conce
   }
 
   return <section className="card">
-    <p className="muted small">{step + 1} de {total}. Decí en inglés:</p>
+    <FavHead en={line.accepted[0]} es={line.prompt} from="Gramática"><p className="muted small">{step + 1} de {total}. Decí en inglés:</p></FavHead>
     <h2>{line.prompt}</h2>
     <form onSubmit={(event) => { event.preventDefault(); check(); }}>
       <label className="sr-only" htmlFor="concept">Tu traducción</label>

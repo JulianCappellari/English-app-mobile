@@ -17,6 +17,8 @@ export interface Correction {
   why?: Diagnosis[];
   /** Hubo un falso amigo. */
   falseFriend?: boolean;
+  /** Fichas de False Friends Lab de los confundidos. */
+  friends?: string[];
   verdict: 'perfect' | 'good' | 'close' | 'wrong';
   score: number;
   tokens: DiffToken[];
@@ -500,5 +502,6 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
     status: o.type === 'ok' ? 'ok' : o.type === 'tilde' || o.type === 'typo' ? 'minor' : 'bad',
     expected: o.type === 'ok' ? undefined : o.shownExpected,
   }));
-  return { verdict, score, tokens, best: bestRef, issues, advice, falseFriend: friends.length > 0 || undefined, why: why.length ? why : undefined };
+  return { verdict, score, tokens, best: bestRef, issues, advice, falseFriend: friends.length > 0 || undefined,
+    friends: friends.length ? friends.flatMap((friend) => friend.id ? [friend.id] : []) : undefined, why: why.length ? why : undefined };
 }

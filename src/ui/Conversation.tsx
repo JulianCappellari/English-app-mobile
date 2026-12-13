@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FavHead } from './Fav';
 import { classify } from '../domain/errors';
 import { situationById, type Line } from '../content/situations';
 import { lineExercise } from '../domain/bank';
@@ -55,8 +56,10 @@ export function Conversation({ topicId, index, onExit }: { topicId: string; inde
           const line = original.you ? (replies[i] ? { ...original, en: replies[i].en, es: replies[i].es } : original)
             : taken ? { ...original, en: [taken.reply.en], es: taken.reply.es } : original;
           return <li key={`${round}-${i}`} className={line.you ? 'bubble mine' : 'bubble'}>
-            <span className="muted small">{line.you ? 'Vos' : dialogue.other}</span>
-            <p lang="en">{line.en[0]}</p>
+            <FavHead en={line.en[0]} es={line.es} from="Conversaciones" named>
+              <span className="muted small">{line.you ? 'Vos' : dialogue.other}</span>
+              <p lang="en">{line.en[0]}</p>
+            </FavHead>
             {line.you && done[yours.indexOf(i)] !== line.en[0] && <p className="muted small">Escribiste: {done[yours.indexOf(i)]}</p>}
             {!line.you && <>
               <Listen text={line.en[0]} />
@@ -148,6 +151,7 @@ function Reply({ topicId, line, onDone }: { topicId: string; line: Line; onDone:
       answer: answer || '(no la supe)',
       best: branch ? exercise.en[0] : last?.correction.best || exercise.en[0],
       personalVariant: personal,
+      friends: [first, last].flatMap((entry) => entry?.correction.friends ?? []),
       confusions: [first, last].flatMap((entry, i) => !entry || (i && entry === first) ? [] : confusionPairs(entry.correction.issues)),
       attempt: {
         id, at, topicId, direction: 'es-en', outcome, guided: retried, review: false, channel: 'keyboard',
@@ -162,7 +166,7 @@ function Reply({ topicId, line, onDone }: { topicId: string; line: Line; onDone:
 
   return (
     <section className="card prompt">
-      <p className="muted small">Tu turno. Decí en inglés:</p>
+      <FavHead en={exercise.en[0]} es={line.es} from="Conversaciones"><p className="muted small">Tu turno. Decí en inglés:</p></FavHead>
       <h2>{line.es}</h2>
       {hinting && checked && <div className="stack" aria-live="polite">
         <Hints key={checked.answer} correction={checked.correction} lang="en" />
@@ -173,7 +177,7 @@ function Reply({ topicId, line, onDone }: { topicId: string; line: Line; onDone:
       {!revealed && !hinting && (
         <form onSubmit={(event) => { event.preventDefault(); check(); }}>
           <label className="sr-only" htmlFor="reply">Tu respuesta en inglés</label>
-          <textarea id="reply" className="paper" lang="en" rows={3} value={text} autoCapitalize="sentences" autoCorrect="off" spellCheck={false}
+          <textarea id="reply" className="paper" enterKeyHint="send" lang="en" rows={3} value={text} autoCapitalize="sentences" autoCorrect="off" spellCheck={false}
             placeholder="Escribí tu respuesta…" onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); check(); } }} />
           <Speak onText={setText} />

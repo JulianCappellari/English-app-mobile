@@ -3,6 +3,7 @@ import { CONCEPTS } from '../content/lab-concepts';
 import type { ErrorKind } from '../domain/errors';
 import { logAnswer } from '../domain/history';
 import { addConfusions } from '../domain/confusions';
+import { noteFriends } from './labs';
 import { STAGES, workshopKey } from '../domain/workshop';
 import { discountAssisted, expectedRecall, recallPace, retryKey, reviewWord, updateHeard, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
 import { markPracticeHelp, occurrenceId, removeOccurrence, type Finding } from '../domain/lab/model';
@@ -37,10 +38,12 @@ export interface TranslationResult {
   cue?: Retry['cue'];
   /** Palabras cambiadas, para la matriz de confusiones. */
   confusions?: [string, string][];
+  /** Falsos amigos confirmados en este turno. */
+  friends?: string[];
 }
 
 export function recordTranslation(state: State, result: TranslationResult): Partial<State> {
-  const { attempt, exercise, answer, best, target, personalVariant, selfRating, cue, confusions } = result;
+  const { attempt, exercise, answer, best, target, personalVariant, selfRating, cue, confusions, friends } = result;
   if (state.attempts.some((saved) => saved.id === attempt.id)) return {};
   const { at, direction, outcome, topicId, focus } = attempt;
   const counts = countAnswer(state, new Date(at));
@@ -58,6 +61,7 @@ export function recordTranslation(state: State, result: TranslationResult): Part
     days: logAnswer(state.days, at, outcome, attempt.errors),
   };
   if (confusions?.length && !personalVariant) next.confusions = addConfusions(state.confusions, confusions, at);
+  if (friends?.length && !personalVariant) Object.assign(next, noteFriends(state, friends, at));
   // Con pista o traductor, la respuesta pesa la mitad como prueba de que lo sabés.
   const weight = attempt.guided ? 0.5 : 1;
   if (personalVariant) {

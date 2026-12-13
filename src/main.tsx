@@ -11,6 +11,9 @@ import { LabSession } from './ui/lab/Session';
 import { ConversationHub } from './ui/ConversationHub';
 import { StoreProvider } from './ui/store';
 import { Words } from './ui/Words';
+import { Hub } from './ui/Hub';
+import { Verbs } from './ui/Verbs';
+import { Favorites } from './ui/Favorites';
 import { Lesson } from './ui/Lesson';
 import { useStore } from './ui/store';
 import { Icon } from './ui/icons';
@@ -23,16 +26,19 @@ import { Welcome } from './ui/Welcome';
 import { Placement } from './ui/Placement';
 import { Import } from './ui/lab/Import';
 import { Bank } from './ui/Bank';
+import { FalseFriends } from './ui/FalseFriends';
+import { PronunciationLab } from './ui/PronunciationLab';
 import './styles.css';
 
 const TABS = [
   ['home', 'today', 'Hoy'],
+  ['practice', 'grid', 'Practicar'],
   ['words', 'words', 'Palabras'],
   ['lab', 'target', 'Dificultades'],
   ['progress', 'chart', 'Progreso'],
-  ['settings', 'gear', 'Ajustes'],
 ] as const;
-type Tab = (typeof TABS)[number][0];
+/** Ajustes no ocupa la barra: se abre desde el engranaje de Hoy. */
+type Tab = (typeof TABS)[number][0] | 'settings';
 
 class Recovery extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -71,6 +77,7 @@ function App() {
     restoreFocus.current = stack.length === 1;
     setStack((open) => open.slice(0, -1));
   };
+  const go = (next: Tab) => { setTab(next); window.scrollTo(0, 0); };
   // Desde cualquier pestaña, «atrás» vuelve primero a Hoy.
   useBack(tab !== 'home', () => { setTab('home'); window.scrollTo(0, 0); });
   useEffect(() => {
@@ -90,6 +97,10 @@ function App() {
   if (session?.mode === 'placement') return screen(<Placement onExit={exit} />);
   if (session?.mode === 'reading') return screen(<Reading onExit={exit} />);
   if (session?.mode === 'writing') return screen(<Writing onExit={exit} />);
+  if (session?.mode === 'friends') return screen(<FalseFriends onExit={exit} />);
+  if (session?.mode === 'pronunciation') return screen(<PronunciationLab onExit={exit} />);
+  if (session?.mode === 'verbs') return screen(<Verbs onExit={exit} />);
+  if (session?.mode === 'favorites') return screen(<Favorites onExit={exit} />);
   if (session?.mode === 'conversation') return screen(<ConversationHub onExit={exit} />);
   if (session?.mode === 'workshop') return screen(<Workshop onExit={exit} />);
   if (session?.mode === 'contrasts') return screen(<Contrasts onExit={exit} />);
@@ -107,16 +118,16 @@ function App() {
     <>
       {tab === 'home' && <Home start={start} openWords={(direction) => {
         setWordDirection(direction);
-        setTab('words');
-        window.scrollTo(0, 0);
-      }} />}
+        go('words');
+      }} openPractice={() => go('practice')} openSettings={() => go('settings')} />}
+      {tab === 'practice' && <Hub start={start} openWords={() => go('words')} />}
       {tab === 'words' && <Words initialDirection={wordDirection} />}
       {tab === 'lab' && <LabScreen start={start} />}
       {tab === 'progress' && <Progress start={start} />}
-      {tab === 'settings' && <Settings />}
+      {tab === 'settings' && <Settings onBack={() => go('home')} />}
       <nav className="tabs" aria-label="Secciones">
         {TABS.map(([id, icon, label]) => (
-          <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo(0, 0); }}>
+          <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
             <i><Icon name={icon} /></i>
             {label}
           </button>

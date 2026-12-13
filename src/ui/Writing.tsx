@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FavHead } from './Fav';
 import { WRITING_TASKS } from '../content/writing-tasks';
 import { checkWriting, MAX_LENGTH, MIN_LENGTH } from '../domain/writing';
 import { CRITERIA, explainError, reviewEssay, type EssayReview } from '../services/ai';
@@ -54,7 +55,7 @@ function Draft({ id }: { id: string }) {
 
   return <>
     <section className="card">
-      <p lang="en"><b>{task.prompt}</b></p>
+      <FavHead en={task.prompt} from="Redacción" named><p lang="en"><b>{task.prompt}</b></p></FavHead>
       <ul className="notes">{task.points.map((point) => <li key={point.label}>{point.label}</li>)}</ul>
     </section>
     <label className="sr-only" htmlFor="draft">Tu texto en inglés</label>
