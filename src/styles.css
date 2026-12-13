@@ -324,7 +324,7 @@ form > details.card { margin-bottom: 0.75rem; }
 }
 
 /* "Siguiente" queda a mano aunque la corrección sea larga. */
-.feedback > button.primary:last-child { position: sticky; bottom: calc(0.75rem + env(safe-area-inset-bottom)); box-shadow: var(--edge) var(--brand-edge), 0 0 0 0.6rem var(--bg); }
+.feedback > button.primary:last-child { position: sticky; bottom: calc(0.75rem + env(safe-area-inset-bottom)); box-shadow: var(--edge) var(--brand-edge), 0 0 0 0.3rem var(--bg); }
 
 /* ---------- Examen ---------- */
 .options { display: grid; gap: 0.6rem; }
@@ -459,14 +459,14 @@ form:has(.paper) > button.primary, form:has(.paper) > .row:has(> button.primary)
   position: sticky; bottom: calc(0.6rem + env(safe-area-inset-bottom)); z-index: 4;
 }
 form:has(.paper) > button.primary, .stack > button.primary, .screen:has(> header.bar) > button.primary:last-child,
-.feedback > button.primary:last-child { box-shadow: var(--edge) var(--brand-edge), 0 0 0 0.6rem var(--bg); }
-form:has(.paper) > .row:has(> button.primary) { background: var(--bg); box-shadow: 0 0 0 0.6rem var(--bg); border-radius: var(--r-control); }
+.feedback > button.primary:last-child { box-shadow: var(--edge) var(--brand-edge), 0 0 0 0.3rem var(--bg); }
+form:has(.paper) > .row:has(> button.primary) { background: var(--bg); box-shadow: 0 0 0 0.3rem var(--bg); border-radius: var(--r-control); }
 /* Apagado sin transparencia: lo que pasa por debajo no se tiene que ver. */
 button.primary:disabled { opacity: 1; background: var(--sunken); border-color: var(--line); color: var(--muted); }
-form:has(.paper) > button.primary:disabled, .screen:has(> header.bar) > button.primary:disabled:last-child { box-shadow: var(--edge) var(--line), 0 0 0 0.6rem var(--bg); }
+form:has(.paper) > button.primary:disabled, .screen:has(> header.bar) > button.primary:disabled:last-child { box-shadow: var(--edge) var(--line), 0 0 0 0.3rem var(--bg); }
 form:has(.paper) .row > button.primary:disabled { box-shadow: var(--edge) var(--line); }
 textarea.paper, input.paper { scroll-margin-block: 5rem; }
-.screen:has(> header.bar) > .row:has(> button.primary):last-child { position: sticky; bottom: calc(0.6rem + env(safe-area-inset-bottom)); z-index: 4; background: var(--bg); box-shadow: 0 0 0 0.6rem var(--bg); }
+.screen:has(> header.bar) > .row:has(> button.primary):last-child { position: sticky; bottom: calc(0.6rem + env(safe-area-inset-bottom)); z-index: 4; background: var(--bg); box-shadow: 0 0 0 0.3rem var(--bg); }
 /* En el simulacro el texto se lee dentro de su caja, para no perder de vista las opciones. */
 .exam-context { position: relative; }
 @media (max-width: 26rem) {
@@ -490,4 +490,6 @@ details.quiet[open] { display: flex; flex-direction: column; gap: 0.5rem; }
 /* Mientras escribís, la barra de secciones no ocupa lugar. */
 @media (pointer: coarse) {
   body:has(:is(textarea, input.paper, input[type='search']):focus) .tabs { display: none; }
+  /* iPhone pone su barra sobre la página: mientras escribís la palabra, lo de abajo no asoma cortado. */
+  .screen:has(#word:focus:not(:read-only)) > details { visibility: hidden; }
 }
