@@ -1,15 +1,22 @@
 import { CURATED, TEXTS } from '../content/curated';
-import { WORDS } from '../content/words';
+import { meanings, WORDS } from '../content/words';
+import { CONCRETE_TOPICS, CONTRAST_SETS, FALSE_FRIENDS, OPPOSITES, PRONOUNS } from '../content/meaning';
 import { ACTIVITIES } from './lexicon';
 import * as en from './morph-en';
 import { conjugate, gerund, participio, type Person, type Tense } from './morph-es';
 import type { Lang } from './types';
 import { soundOf } from './pronounce';
+import { voseoEquivalent } from './voseo';
+import { diagnose, type Diagnosis } from './diagnose';
 
 export type IssueType = 'meaning' | 'tilde' | 'typo' | 'form' | 'word' | 'missing' | 'extra' | 'order';
 export interface DiffToken { text: string; status: 'ok' | 'minor' | 'bad'; expected?: string }
 export interface Issue { type: IssueType; got?: string; expected?: string; message: string }
 export interface Correction {
+  /** Errores típicos reconocidos, con su explicación. */
+  why?: Diagnosis[];
+  /** Hubo un falso amigo. */
+  falseFriend?: boolean;
   verdict: 'perfect' | 'good' | 'close' | 'wrong';
   score: number;
   tokens: DiffToken[];
@@ -99,7 +106,27 @@ function expandOne(lowered: string): string[] {
 
 const clean = (text: string) => text.normalize('NFC').toLowerCase().replace(/[¿?¡!.,;:"“”()—–]/g, ' ').replace(/\s+/g, ' ').trim();
 
-function comparisonText(text: string, lang: Lang): string {
+const EN_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const EN_UNITS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const EN_TEENS = ['eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const ES_TENS = ['treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+const ES_UNITS = ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const ES_WHOLE = ['once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
+
+/** Los cardinales escritos con palabras se comparan como cifras. */
+export function numbersToDigits(text: string, lang: Lang): string {
+  if (lang === 'en') {
+    return text.replace(new RegExp(`\\b(${EN_TENS.join('|')})(?:[- ](${EN_UNITS.join('|')}))?\\b`, 'g'),
+      (_, tens: string, unit?: string) => String((EN_TENS.indexOf(tens) + 2) * 10 + (unit ? EN_UNITS.indexOf(unit) + 1 : 0)))
+      .replace(new RegExp(`\\b(${EN_TEENS.join('|')})\\b`, 'g'), (word) => String(EN_TEENS.indexOf(word) + 11));
+  }
+  return text.replace(new RegExp(`(?<!\\p{L})(${ES_TENS.join('|')})(?: y (${ES_UNITS.join('|')}))?(?!\\p{L})`, 'gu'),
+    (_, tens: string, unit?: string) => String((ES_TENS.indexOf(tens) + 3) * 10 + (unit ? ES_UNITS.indexOf(unit) + 1 : 0)))
+    .replace(new RegExp(`(?<!\\p{L})(${ES_WHOLE.join('|')})(?!\\p{L})`, 'gu'), (word) => String(ES_WHOLE.indexOf(word) + 11));
+}
+
+function comparisonText(input: string, lang: Lang): string {
+  const text = numbersToDigits(input, lang);
   if (lang === 'es') {
     const normalized = text.replace(/\bno alcancé el (colectivo|autobús|bus|ómnibus)\b/gu, 'perdí el $1')
       .replace(/\b(me|te|se|nos) (voy|vas|va|vamos|van) a ([\p{L}]+r)\b/gu, '$2 a $3$1');
@@ -244,11 +271,38 @@ function inferredSubject(pronoun: string, reference: string[]): boolean {
 
 interface Op { cost: number; type: 'ok' | IssueType; got?: string; expected?: string; shownGot?: string; shownExpected?: string }
 
+let concrete: Record<Lang, Map<string, { topic: string; means: Set<string> }>> | undefined;
+function vocabulary(lang: Lang) {
+  if (!concrete) {
+    concrete = { en: new Map(), es: new Map() };
+    for (const word of WORDS) {
+      if (word.personal || !CONCRETE_TOPICS.has(word.topicId)) continue;
+      const spanish = meanings(word.es).filter((m) => !/[ (]/.test(m));
+      if (!/ /.test(word.en)) concrete.en.set(word.en.toLowerCase(), { topic: word.topicId, means: new Set(meanings(word.es)) });
+      for (const m of spanish) concrete.es.set(m, { topic: word.topicId, means: new Set([word.en.toLowerCase()]) });
+    }
+  }
+  return concrete[lang];
+}
+
+/** Dos palabras que dicen cosas distintas: opuestos, miembros de un grupo, personas o cosas diferentes. */
+export function meaningSwap(got: string, expected: string, lang: Lang): 'pronoun' | 'meaning' | null {
+  if (got === expected) return null;
+  if (PRONOUNS[lang].some((set) => set.has(got) && set.has(expected))) return 'pronoun';
+  if (OPPOSITES[lang].some(([a, b]) => (a === got && b === expected) || (b === got && a === expected))) return 'meaning';
+  if (CONTRAST_SETS[lang].some((set) => set.has(got) && set.has(expected))) return 'meaning';
+  const a = vocabulary(lang).get(got), b = vocabulary(lang).get(expected);
+  return a && b && a.topic === b.topic && ![...a.means].some((m) => b.means.has(m)) ? 'meaning' : null;
+}
+
 function compareWord(got: string, expected: string, lang: Lang): Op {
   if (got === expected) return { cost: 0, type: 'ok', got, expected };
+  // «Tienes» o «tiene» donde el modelo usa «tenés» es la misma respuesta.
+  if (lang === 'es' && voseoEquivalent(got, expected)) return { cost: 0, type: 'ok', got, expected };
   const subjects = lang === 'es' ? OPTIONAL_ES : SUBJECT_EN;
   if (subjects.has(got) && subjects.has(expected)) return { cost: 1, type: 'meaning', got, expected };
   if (keyWord(got, lang) || keyWord(expected, lang)) return { cost: 1, type: 'meaning', got, expected };
+  if (meaningSwap(got, expected, lang)) return { cost: 1, type: 'meaning', got, expected };
   const form = sameLemma(got, expected, lang);
   // Mismo verbo con otro tiempo ("juego"/"jugó") pesa más que una tilde olvidada.
   if (form && form.got !== form.expected) return { cost: 1, type: 'form', got, expected };
@@ -303,25 +357,6 @@ function align(got: string[], expected: string[], lang: Lang): Op[] {
   return ops.reverse();
 }
 
-// ---------- Errores típicos de hispanohablantes al escribir en inglés ----------
-const TRAPS: [RegExp, string][] = [
-  [/\b(am|is|are) (understanding|knowing|wanting|needing|believing|belonging)\b/, 'Los verbos de estado no van en -ing: se dice "I understand", no "I\'m understanding".'],
-  [/\b(did|didn't|did not) (\w+ed|went|saw|made|took|had|did)\b/, 'Después de did / didn\'t el verbo va en forma base.'],
-  [/\b(doesn't|does not) \w+[^s]s\b/, 'Con doesn\'t el verbo pierde la -s.'],
-  [/\b(if|unless) \w+( \w+)? will\b/, 'Después de if / unless no va "will": va presente.'],
-  [/\bsaid (me|him|us|them)\b/, '"say" no lleva persona: usá "told me".'],
-  [/\b(turn|switch|take|put) (off|on|up|down) (it|them)\b/, 'Con pronombre va en el medio: "turn it off".'],
-  [/\bmore (better|worse|bigger|taller|easier|older)\b/, 'No combines "more" con un comparativo en -er.'],
-  [/\bfor (buy|see|get|make|study|learn)\b/, 'Para expresar propósito va "to + verbo", no "for".'],
-  [/\b(can|must|should|might|will|may) to\b/, 'Después de un modal el verbo va sin "to".'],
-  [/\bpeople is\b/, '"people" es plural: "people are".'],
-  [/\bi (born|am born)\b/, 'Se dice "I was born".'],
-  [/\bmarried with\b/, 'Es "married to", no "married with".'],
-  [/\b(good|bad) in\b/, 'Es "good at" / "bad at".'],
-  [/\bi use to\b/, '"use to" no existe en presente: usá "I usually...".'],
-  [/\bso i (do|am|did|can)\b/, 'El orden es "So do I", no "So I do".'],
-];
-
 const FORM_NAMES = { es: 'el verbo', en: 'la forma del verbo' };
 
 function describe(op: Op, lang: Lang): Issue | null {
@@ -332,7 +367,8 @@ function describe(op: Op, lang: Lang): Issue | null {
     case 'meaning': {
       const negation = [got, expected].some((word) => word && NEGATION[lang].has(word));
       const change = got && expected ? `«${shownGot}» debe ser «${shownExpected}».` : got ? `Sobra «${shownGot}».` : `Falta «${shownExpected}».`;
-      return { type, got, expected, message: `${negation ? 'La negación cambia el sentido.' : 'Cambia un dato o el sentido de la frase.'} ${change}` };
+      if (negation) return { type, got, expected, message: `La negación cambia el sentido. ${change}` };
+      return { type, got, expected, message: got && expected ? `Cambia el sentido: «${shownGot}» no es «${shownExpected}».` : `Cambia un dato o el sentido de la frase. ${change}` };
     }
     case 'tilde': return { type, got, expected, message: `Tilde: "${shownGot}" se escribe "${shownExpected}".` };
     case 'typo': return { type, got, expected, message: `Error de tipeo: "${shownGot}" → "${shownExpected}".` };
@@ -362,19 +398,51 @@ function exchanged(got: string[], expected: string[]): [string, string] | null {
   return [got[i], got[j]];
 }
 
+/** Formas distintas de decir lo mismo: se prueban como lecturas de la respuesta. */
+const EQUIVALENTS: [string, string][] = [
+  ['per week', 'a week'], ['per day', 'a day'], ['per month', 'a month'], ['per year', 'a year'], ['at the weekend', 'on the weekend'],
+  ['at weekends', 'on weekends'], ['different from', 'different to'], ['in the street', 'on the street'], ['every day', 'each day'],
+  ['a lot of', 'lots of'], ['till', 'until'], ['a little', 'a bit'], ['near to', 'near'], ['have a shower', 'take a shower'],
+  ['have a bath', 'take a bath'], ['have a break', 'take a break'], ['have a look', 'take a look'], ['all of the', 'all the'],
+  ['has a shower', 'takes a shower'], ['had a shower', 'took a shower'],
+];
+
+function equivalentReadings(text: string): string[] {
+  const out = [text];
+  for (const [a, b] of EQUIVALENTS) {
+    for (const [from, to] of [[a, b], [b, a]]) {
+      const re = new RegExp(`\\b${from}\\b`, 'i');
+      if (re.test(text)) out.push(text.replace(re, to));
+    }
+  }
+  return out;
+}
+
+/** «No tiene ningún hermano» dice lo mismo que «no tiene hermanos»: la doble negación refuerza. */
+function negativeReadings(text: string): string[] {
+  const found = /(?<!\p{L})ning(?:ún|un|una|uno)\s+(\p{L}+)/iu.exec(text);
+  if (!found || !/(?<!\p{L})no(?!\p{L})/iu.test(text.slice(0, found.index))) return [text];
+  const noun = found[1];
+  const plural = noun + (/[aeiouáéó]$/i.test(noun) ? 's' : 'es');
+  return [text, text.replace(found[0], plural), text.replace(found[0], noun)];
+}
+
+/** Después de estas palabras va presente, aunque se hable del futuro. */
+const TEMPORAL = /\b(if|unless|when|as soon as|before|after|until|once)\b[^,.!?]*\bwill\b/i;
+
 export function correct(answer: string, accepted: string[], lang: Lang, tip?: string, exactWording = false): Correction {
   const versions = (text: string, bare = false) => lang === 'en' && !exactWording ? expandContractions(text, bare) : [text];
   const pairs = (text: string) => exactWording ? clean(text).replace(/[’‘]/g, "'").split(' ').filter(Boolean).map((t) => ({ norm: t, shown: t })) : tokenPairs(text, lang);
   const words = (text: string) => pairs(text).map((pair) => pair.norm);
   // «I have got» dice lo mismo que «I have»: se prueba también sin «got».
-  const readings = lang === 'en' && !exactWording
-    ? [...new Set(versions(answer, true).flatMap((text) => [text, text.replace(/\b(have|has) got\b/g, '$1')]))]
-    : versions(answer, true);
+  const readings = exactWording ? versions(answer, true) : lang === 'en'
+    ? [...new Set(versions(answer, true).flatMap((text) => [text, text.replace(/\b(have|has) got\b/g, '$1')]).flatMap(equivalentReadings))]
+    : [...new Set(versions(answer, true).flatMap(negativeReadings))];
   let bestOps: Op[] = [], bestRef = accepted[0], bestCost = Infinity;
   let bestAnswerWords: string[] = [], bestRefWords: string[] = [];
   let bestShown = { got: new Map<string, string>(), expected: new Map<string, string>() };
   for (const reference of accepted) {
-    for (const ref of versions(reference)) {
+    for (const ref of exactWording || lang === 'en' ? versions(reference) : negativeReadings(reference)) {
       const refTokens = words(ref);
       for (const reading of readings) {
         const answerTokens = words(reading);
@@ -390,18 +458,27 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
     }
   }
 
+  // «when I will arrive»: es un error de tiempo verbal, no cambia lo que se dice.
+  const temporal = lang === 'en' && TEMPORAL.test(answer) && !accepted.some((reference) => TEMPORAL.test(reference));
+  if (temporal) bestOps = bestOps.map((op) => op.got === 'will' && !op.expected ? { ...op, type: 'form' as const } : op);
+
   for (const op of bestOps) {
     op.shownGot = op.got === undefined ? undefined : bestShown.got.get(op.got) ?? op.got;
     op.shownExpected = op.expected === undefined ? undefined : bestShown.expected.get(op.expected) ?? op.expected;
   }
   const issues = bestOps.map((op) => describe(op, lang)).filter((x): x is Issue => !!x);
+  if (temporal) for (const issue of issues) {
+    if (issue.type === 'form' && issue.got === 'will') issue.message = 'Después de when, if, as soon as, before o after va presente, aunque hables del futuro: «when I arrive».';
+  }
+  const friends = FALSE_FRIENDS.filter((friend) => friend.lang === lang && friend.used.test(answer) &&
+    !accepted.some((reference) => friend.used.test(reference)) && accepted.some((reference) => friend.meant.test(reference)));
   const given = bestOps.filter((o) => o.got).map((o) => o.got!).sort().join(' ');
   const wanted = bestOps.filter((o) => o.expected).map((o) => o.expected!).sort().join(' ');
   const negationScope = (words: string[]) => words.flatMap((word, i) =>
     NEGATION[lang].has(word) ? [`${word} ${words[i + 1] ?? ''}`] : []).sort().join('|');
   const onlyOrder = bestCost > 0.5 && given === wanted && negationScope(bestAnswerWords) === negationScope(bestRefWords);
   const roles = onlyOrder ? exchanged(bestAnswerWords, bestRefWords) : null;
-  const meaningChanged = !!roles || (!onlyOrder && issues.some((issue) => issue.type === 'meaning'));
+  const meaningChanged = !!roles || (!onlyOrder && issues.some((issue) => issue.type === 'meaning')) || friends.length > 0;
   if (onlyOrder) {
     issues.splice(0, issues.length, { type: 'order', message: roles
       ? `Cambiaste quién hace qué: «${bestShown.got.get(roles[0]) ?? roles[0]}» y «${bestShown.got.get(roles[1]) ?? roles[1]}» están al revés.`
@@ -413,11 +490,9 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
   const minorOnly = issues.every((i) => i.type === 'tilde' || i.type === 'typo');
   const verdict = empty || meaningChanged ? 'wrong' : !issues.length ? 'perfect' : minorOnly ? 'good' : onlyOrder || score >= 0.7 ? 'close' : 'wrong';
 
-  const advice: string[] = [];
-  // Lo que también aparece en una respuesta válida no es un error: no se aconseja sobre eso.
-  if (lang === 'en') for (const [re, message] of TRAPS) {
-    if (re.test(answer.toLowerCase()) && !accepted.some((reference) => re.test(reference.toLowerCase()))) advice.push(message);
-  }
+  const forRules = (text: string) => lang === 'en' ? expandContractions(text, true) : [text.toLowerCase()];
+  const why = verdict === 'perfect' || empty ? [] : diagnose(forRules(answer), accepted.flatMap(forRules), lang);
+  const advice: string[] = [...friends.map((friend) => friend.note), ...why.map((entry) => entry.explain)];
   if (tip && verdict !== 'perfect') advice.push(tip);
 
   const tokens: DiffToken[] = bestOps.filter((o) => o.got || o.expected).map((o) => ({
@@ -425,5 +500,5 @@ export function correct(answer: string, accepted: string[], lang: Lang, tip?: st
     status: o.type === 'ok' ? 'ok' : o.type === 'tilde' || o.type === 'typo' ? 'minor' : 'bad',
     expected: o.type === 'ok' ? undefined : o.shownExpected,
   }));
-  return { verdict, score, tokens, best: bestRef, issues, advice };
+  return { verdict, score, tokens, best: bestRef, issues, advice, falseFriend: friends.length > 0 || undefined, why: why.length ? why : undefined };
 }

@@ -2,11 +2,12 @@ import { promptKey, promptProgressKeys, sourceFor } from '../domain/bank';
 import { CONCEPTS } from '../content/lab-concepts';
 import type { ErrorKind } from '../domain/errors';
 import { logAnswer } from '../domain/history';
+import { addConfusions } from '../domain/confusions';
 import { STAGES, workshopKey } from '../domain/workshop';
 import { discountAssisted, expectedRecall, recallPace, retryKey, reviewWord, updateHeard, updateRetries, updateSkill, type Outcome, type Retry } from '../domain/scheduler';
 import { markPracticeHelp, occurrenceId, removeOccurrence, type Finding } from '../domain/lab/model';
 import type { Direction, Exercise } from '../domain/types';
-import { countAnswer, dayKey, type Attempt, type State } from './storage';
+import { countAnswer, dayKey, MAX_REVLOG, type Attempt, type Review, type State } from './storage';
 
 export const newAttemptId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join('-');
 export const skillKey = (topicId: string, direction: Direction) => `${topicId}:${direction}`;
@@ -21,6 +22,8 @@ const BLAMED: Partial<Record<ErrorKind, string[]>> = {
   agreement: ['agreement', 'literal'],
   negation: ['modals', 'quantifiers'],
   vocabulary: ['confusables', 'phrasal', 'literal', 'pronouns', 'relatives', 'comparatives'],
+  meaning: ['confusables', 'literal', 'quantifiers', 'comparatives'],
+  pronoun: ['pronouns', 'relatives'],
 };
 
 export interface TranslationResult {
@@ -32,10 +35,12 @@ export interface TranslationResult {
   personalVariant?: boolean;
   selfRating?: Outcome;
   cue?: Retry['cue'];
+  /** Palabras cambiadas, para la matriz de confusiones. */
+  confusions?: [string, string][];
 }
 
 export function recordTranslation(state: State, result: TranslationResult): Partial<State> {
-  const { attempt, exercise, answer, best, target, personalVariant, selfRating, cue } = result;
+  const { attempt, exercise, answer, best, target, personalVariant, selfRating, cue, confusions } = result;
   if (state.attempts.some((saved) => saved.id === attempt.id)) return {};
   const { at, direction, outcome, topicId, focus } = attempt;
   const counts = countAnswer(state, new Date(at));
@@ -52,6 +57,9 @@ export function recordTranslation(state: State, result: TranslationResult): Part
     attempts: [performed, ...state.attempts].slice(0, 250),
     days: logAnswer(state.days, at, outcome, attempt.errors),
   };
+  if (confusions?.length && !personalVariant) next.confusions = addConfusions(state.confusions, confusions, at);
+  // Con pista o traductor, la respuesta pesa la mitad como prueba de que lo sabés.
+  const weight = attempt.guided ? 0.5 : 1;
   if (personalVariant) {
     const known = state.accepted[variantKey] ?? [];
     const variant = answer.trim().slice(0, 1500);
@@ -61,15 +69,15 @@ export function recordTranslation(state: State, result: TranslationResult): Part
   if (!feedback) return next;
   const retry = target ?? { topicId, patternId: exercise.patternId, direction, focus, cue, line: exercise.line, after: 0 };
   if (outcome !== 'unscored') {
-    next.skills = { ...state.skills, [topicId]: updateSkill(state.skills[topicId], outcome, at) };
-    next.directionSkills = { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], outcome, at) };
+    next.skills = { ...state.skills, [topicId]: updateSkill(state.skills[topicId], outcome, at, weight) };
+    next.directionSkills = { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], outcome, at, weight) };
     // La misma respuesta mide cada estructura que tenía la frase en inglés.
     // Un acierto cuenta para todas; un fallo, solo para las que explica el tipo de error.
     const blamed = new Set((attempt.errors ?? []).flatMap((kind) => BLAMED[kind] ?? []));
     const used = CONCEPTS.filter((concept) => concept.match?.test(exercise.en[0]) && (outcome === 'right' || blamed.has(concept.category)));
     if (used.length) {
       next.structures = { ...state.structures };
-      for (const { id } of used) next.structures[id] = updateSkill(state.structures[id], outcome, at);
+      for (const { id } of used) next.structures[id] = updateSkill(state.structures[id], outcome, at, weight);
     }
   }
   if (outcome !== 'unscored' || feedback !== 'right') {
@@ -125,16 +133,19 @@ export function reviewForMistake(state: State, mistake: State['mistakes'][number
   return state.retries.find((item) => retryKey(item) === retryKey(target)) ?? target;
 }
 
-export function recordWord(state: State, cardId: string, attempt: Attempt): Partial<State> {
+export function recordWord(state: State, cardId: string, attempt: Attempt, minor = false): Partial<State> {
   if (attempt.outcome === 'unscored' || state.attempts.some((saved) => saved.id === attempt.id)) return {};
   const previous = state.words[cardId];
   // Un acierto adelantado cuenta como práctica, pero aún no mide retención al vencer.
   const card = attempt.outcome === 'right' && previous && previous.due > attempt.at ? previous
-    : reviewWord(previous, attempt.outcome, attempt.at, recallPace(state.attempts).pace);
+    : reviewWord(previous, attempt.outcome, attempt.at, recallPace(state.attempts).pace, minor);
   const recall = previous && previous.reps > 0 && previous.due <= attempt.at ? true as const : undefined;
+  const elapsed = previous?.last ? Math.round(Math.max(0, attempt.at - previous.last) / 8_640_000) / 10 : 0;
+  const review: Review = [cardId, attempt.at, attempt.outcome === 'right' || minor ? 3 : 1, elapsed];
   return {
     ...countAnswer(state, new Date(attempt.at)),
     words: { ...state.words, [cardId]: card },
+    revlog: [...state.revlog, review].slice(-MAX_REVLOG),
     attempts: [{
       ...attempt, recall, wordId: cardId.slice(0, -6), predicted: recall && expectedRecall(previous, attempt.at),
     }, ...state.attempts].slice(0, 250),
@@ -161,6 +172,7 @@ export function acceptWord(state: State, cardId: string, attemptId: string, answ
   const known = state.accepted[cardId] ?? [];
   return {
     words, lab,
+    revlog: state.revlog.filter(([card, at]) => card !== cardId || at !== graded.at),
     days: logAnswer(logAnswer(state.days, graded.at, graded.outcome, [], -1), graded.at, 'unscored'),
     attempts: state.attempts.map((saved) => saved.id === attemptId ? { ...saved, outcome: 'unscored' as const, focus: undefined, recall: undefined, predicted: undefined } : saved),
     accepted: { ...state.accepted, [cardId]: known.includes(variant) ? known : [...known, variant].slice(-8) },
@@ -235,5 +247,15 @@ export function recordExam(state: State, attempt: Attempt, blank = false): Parti
     days: logAnswer(state.days, attempt.at, attempt.outcome),
     skills: { ...state.skills, [attempt.topicId]: updateSkill(state.skills[attempt.topicId], attempt.outcome, attempt.at) },
     directionSkills: { ...state.directionSkills, [skill]: updateSkill(state.directionSkills[skill], attempt.outcome, attempt.at) },
+  };
+}
+
+/** Un ejercicio de gramática o una frase propia sobre una estructura. */
+export function recordConcept(state: State, id: string, right: boolean, at: number): Partial<State> {
+  const outcome = right ? 'right' : 'wrong';
+  return {
+    ...countAnswer(state, new Date(at)),
+    structures: { ...state.structures, [id]: updateSkill(state.structures[id], outcome, at) },
+    days: logAnswer(state.days, at, outcome),
   };
 }

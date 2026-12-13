@@ -3,6 +3,8 @@ import { SITUATIONS } from '../content/situations';
 import { Practice } from './Practice';
 import { Icon } from './icons';
 import { useBack } from './back';
+import { RolePlay } from './RolePlay';
+import { loadAi } from '../services/storage';
 
 const GROUPS = ['Viaje a Londres', 'Situaciones'] as const;
 
@@ -11,7 +13,13 @@ export function ConversationHub({ onExit }: { onExit: () => void }) {
   const [topicId, setTopicId] = useState<string | null>(null);
   const close = () => { setTopicId(null); window.scrollTo(0, 0); };
   useBack(!!topicId, close);
+  const [talking, setTalking] = useState<string | null>(null);
+  useBack(!!talking, () => setTalking(null));
+  const [config] = useState(loadAi);
+  const [choice, setChoice] = useState(SITUATIONS[0].id);
   if (topicId) return <Practice session={{ mode: 'topic', topicId }} onExit={close} />;
+  const situation = SITUATIONS.find((item) => item.id === talking);
+  if (situation) return <RolePlay situation={situation} onExit={() => setTalking(null)} />;
   return (
     <main className="screen">
       <header className="bar">
@@ -22,6 +30,15 @@ export function ConversationHub({ onExit }: { onExit: () => void }) {
         <h1>Situaciones reales</h1>
         <p className="muted">Elegí una y respondé como si estuvieras ahí.</p>
       </div>
+      {config.key && <section className="card">
+        <h2>Charla libre con IA</h2>
+        <label className="field">Situación
+          <select value={choice} onChange={(event) => setChoice(event.target.value)}>
+            {SITUATIONS.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>
+        <button type="button" className="secondary" onClick={() => { setTalking(choice); window.scrollTo(0, 0); }}>Ir a la charla</button>
+      </section>}
       {GROUPS.map((group) => (
         <section key={group} className="card group">
           <h2>{group}</h2>

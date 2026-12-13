@@ -1,14 +1,15 @@
 // Qué tipo de error fue cada uno, con reglas sobre las diferencias que encontró el corrector.
 // Lo que no se puede clasificar con seguridad queda como «otro».
-import type { Correction, Issue } from './correct';
+import { meaningSwap, type Correction, type Issue } from './correct';
 import type { Lang } from './types';
 
-export const ERROR_KINDS = ['tense', 'agreement', 'preposition', 'article', 'order', 'negation', 'vocabulary', 'spelling', 'other'] as const;
+/** De más a menos grave: el primero de una corrección es el que merece la pista. */
+export const ERROR_KINDS = ['negation', 'meaning', 'pronoun', 'tense', 'agreement', 'order', 'preposition', 'article', 'vocabulary', 'spelling', 'other'] as const;
 export type ErrorKind = (typeof ERROR_KINDS)[number];
 
 export const ERROR_LABELS: Record<ErrorKind, string> = {
   tense: 'Tiempo verbal', agreement: 'He/she/it y plurales', preposition: 'Preposiciones', article: 'Artículos',
-  order: 'Orden de las palabras', negation: 'Negación', vocabulary: 'Vocabulario', spelling: 'Ortografía y tildes', other: 'Otro',
+  order: 'Orden de las palabras', negation: 'Negación', meaning: 'Sentido y datos', pronoun: 'Pronombres y posesivos', vocabulary: 'Vocabulario', spelling: 'Ortografía y tildes', other: 'Otro',
 };
 
 export const ERROR_HINTS: Record<ErrorKind, string> = {
@@ -18,6 +19,8 @@ export const ERROR_HINTS: Record<ErrorKind, string> = {
   article: 'Revisá los artículos: puede sobrar o faltar uno.',
   order: 'Probá cambiar el orden de las palabras.',
   negation: 'Revisá la negación.',
+  meaning: 'Una palabra cambia lo que dice la frase: revisá datos, opuestos y falsos amigos.',
+  pronoun: 'Revisá de quién se habla: pronombres y posesivos.',
   vocabulary: 'Hay una palabra que no transmite la misma idea.',
   spelling: 'Las palabras están: revisá cómo se escriben.',
   other: 'Compará idea por idea con la consigna: puede faltar o sobrar una parte.',
@@ -48,7 +51,12 @@ function kindOf(issue: Issue, lang: Lang): ErrorKind {
   const classes = CLASSES[lang];
   const all = (group: Set<string>) => words.length > 0 && words.every((word) => group.has(word));
   if (words.some((word) => classes.negation.has(word) || (lang === 'en' && word.endsWith("n't")))) return 'negation';
-  if (words.length === 2 && pluralPair(words[0], words[1])) return 'agreement';
+  if (words.length === 2) {
+    if (pluralPair(words[0], words[1])) return 'agreement';
+    const swap = meaningSwap(words[0], words[1], lang);
+    if (swap) return swap;
+  }
+  if (words.length && words.every((word) => /^\d+$/.test(word))) return 'meaning';
   if (all(classes.article)) return 'article';
   if (all(classes.preposition)) return 'preposition';
   if (all(classes.tense) || issue.type === 'form') return 'tense';
@@ -59,5 +67,8 @@ export function classify(correction: Correction, lang: Lang): ErrorKind[] {
   if (correction.verdict === 'perfect') return [];
   // Si casi nada coincide, etiquetar palabra por palabra inventaría errores.
   if (correction.verdict === 'wrong' && correction.score < 0.3) return ['other'];
-  return [...new Set(correction.issues.map((issue) => kindOf(issue, lang)))];
+  const found = new Set(correction.issues.map((issue) => kindOf(issue, lang)));
+  if (correction.falseFriend) found.add('meaning');
+  for (const { kind } of correction.why ?? []) found.add(kind);
+  return ERROR_KINDS.filter((kind) => found.has(kind));
 }

@@ -22,6 +22,11 @@
 | RF13 | Importar traducciones anteriores | Word con negritas, texto o captura con IA. La vista previa pide los significados que falten. Las fichas admiten ejemplos bilingües adicionales |
 | RF14 | Corregir al corrector | «No era un error», «Mi respuesta estaba bien» y «anular» recalculan la agenda con los eventos posteriores vigentes |
 
+| RF15 | Dictar una clase diaria | Plan determinista con repaso, foco, práctica, producción y escucha dentro del tiempo disponible; se retoma el mismo día |
+| RF16 | Explicar el error | El cambio de sentido se marca mal; los errores típicos citan la regla; ninguna regla dispara sobre una respuesta aceptada |
+| RF17 | Medir el nivel | Prueba adaptativa de 10 a 20 ítems, presentada como estimación y no como certificación |
+| RF18 | Hacer producir | Frase propia, redacción y conversación; sin IA se revisan estructura y errores típicos y se dice que no es una corrección completa |
+
 **No funcionales.** Práctica local sin IA ni servidor propio. La IA es opcional y envía el trazo o el texto al proveedor sólo al pedirla. El dictado y el audio dependen de las voces disponibles en el dispositivo. La grabación vive en la pantalla y requiere permiso de micrófono.
 
 ## Decisiones

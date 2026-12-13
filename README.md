@@ -43,7 +43,12 @@ Para agregar oraciones: una línea `inglés | español | otra traducción válid
 
 ## Mi banco
 
-En **Hoy → Mi banco → Elegir archivo JSON** elegí un JSON desde el dispositivo. La vista previa muestra altas, actualizaciones, duplicados y errores. **Confirmar importación** agrega el material al banco personal sin reemplazar tus respuestas ni repasos. La app puede importar y practicar sin conexión después de una carga previa.
+En **Hoy → Más formas de practicar → Mi banco → Elegir archivo JSON** elegí un JSON desde el dispositivo. La vista previa muestra altas, actualizaciones, duplicados, errores y dónde vas a practicar. **Confirmar importación** agrega el material sin reemplazar tus respuestas ni repasos. La app puede importar y practicar sin conexión después de una carga previa.
+
+- **Palabras** incluye el vocabulario importado en Todos y en el tema correspondiente. Podés buscar en ambos idiomas o filtrar por Mi banco. Usá `words` para expresiones de varias palabras como *bring up*.
+- **Practicar libre** y **Elegir tema** incluyen las frases. Las frases de una sola palabra como *Really?* también aparecen en Palabras si todas sus respuestas caben en 80 caracteres. Se reutiliza la ficha del curso cuando coincide la traducción. Esta vista también funciona con archivos ya cargados.
+- **Textos** mezcla los textos importados con los del curso. En cada tema podés practicar el material importado por separado. Las frases también pueden salir en **Dictado** y **Clase de hoy** según su longitud y el objetivo del ejercicio.
+- **Hoy → Elegir tema** permite buscar por título o por el contenido importado en inglés y español.
 
 Usá **Descargar JSON de ejemplo** para preparar un lote con este formato. Un archivo lleva `"format": "puli-bank"`, `"version": 1` y las listas `topics`, `words`, `sentences` y `texts` que necesites.
 
@@ -69,6 +74,15 @@ Pestaña **Dificultades**: reúne lo que escribiste mal, lo que marcaste como «
 - **Agregar una frase nueva de práctica** guarda tu propio ejemplo bilingüe en la ficha de una dificultad.
 - **Dominado** exige aciertos sin ayuda en varios días y frases distintas.
 - Las explicaciones y ejercicios propios están en `src/content/lab-concepts.ts` y `lab-words.ts`.
+
+## El profesor
+
+- **Clase de hoy:** repaso de lo vencido, la regla del día, práctica mezclada, una frase tuya y dos dictados, ajustada a tus minutos.
+- **Corrección con criterio:** un cambio de sentido es un error; los errores típicos de hispanohablantes se explican con la regla (`src/content/mal-rules.ts`).
+- **Pistas en escalones** antes de mostrar la respuesta, y «Escribila bien» después.
+- **Gramática**, **prueba de nivel**, **informe semanal** (Progreso), **redacción B2** y **comprensión** con preguntas.
+- **Conversaciones** que siguen distinto según lo que contestás. Con clave de IA, además, charla libre.
+- **Responder hablando** está apagado por defecto: el audio lo procesa el servicio de voz del navegador.
 
 ## IA (opcional)
 

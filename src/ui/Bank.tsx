@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BANK_EXAMPLE } from '../content/bank-example';
+import { catalogWords, wordsFor } from '../domain/catalog';
+import type { Exercise } from '../domain/types';
 import { BANK_FILE_LIMIT, BANK_LABELS, BANK_SECTIONS, readBank, type PersonalBank } from '../domain/personal-bank';
 import { mergeBank, type BankChange } from '../services/bank-import';
 import { BilingualExamples } from './BankNotes';
@@ -21,7 +23,14 @@ function download(bank: PersonalBank, name: string) {
 
 function previewFor(incoming: PersonalBank, current: PersonalBank, fileName: string, errors: string[]) {
   const plan = mergeBank(current, incoming);
-  return { incoming, current, fileName, parseErrors: errors, changes: plan.changes, errors: [...errors, ...plan.errors] };
+  const ids = new Set(plan.changes.filter((row) => row.status !== 'duplicate').map((row) => row.id));
+  const counts = {
+    words: catalogWords(plan.bank).filter((word) => word.personal && ids.has(word.personal.id)).length,
+    sentences: plan.bank.sentences.filter((row) => ids.has(row.id)).length,
+    texts: plan.bank.texts.filter((row) => ids.has(row.id)).length,
+    topics: plan.bank.topics.filter((row) => ids.has(row.id)).length,
+  };
+  return { incoming, current, fileName, parseErrors: errors, changes: plan.changes, counts, errors: [...errors, ...plan.errors] };
 }
 
 function EntryDetails({ bank, section, id, title, status, detail }: Omit<BankChange, 'status'> & { bank: PersonalBank; status?: BankChange['status'] }) {
@@ -32,7 +41,7 @@ function EntryDetails({ bank, section, id, title, status, detail }: Omit<BankCha
     <summary>
       <span className="bank-entry-heading">
         <span className="bank-entry-title" lang={lang}>{title}</span>
-        {status && <small className="muted">{LABEL[status]}</small>}
+        {status && <small className="muted">{BANK_LABELS[section]} · {LABEL[status]}</small>}
       </span>
     </summary>
     <div className="stack">
@@ -57,7 +66,7 @@ function EntryDetails({ bank, section, id, title, status, detail }: Omit<BankCha
   </details>;
 }
 
-export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPractice: () => void; onWords: () => void }) {
+export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPractice: (kind?: Exercise['kind']) => void; onWords: () => void }) {
   const { state, update } = useStore();
   const [preview, setPreview] = useState<ReturnType<typeof previewFor> | null>(null);
   const [message, setMessage] = useState('');
@@ -71,6 +80,7 @@ export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPr
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const { bank } = state;
+  const vocabulary = wordsFor(catalogWords(bank), 'personal').length;
   const hasMaterial = BANK_SECTIONS.some((section) => bank[section].length);
   const additions = preview?.changes.filter((row) => row.status === 'new').length ?? 0;
   const updates = preview?.changes.filter((row) => row.status === 'updated').length ?? 0;
@@ -167,6 +177,17 @@ export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPr
         <li><b>{additions}</b><span>nuevos</span></li><li><b>{updates}</b><span>actualizados</span></li>
         <li><b>{duplicates}</b><span>duplicados</span></li><li><b>{preview.errors.length}</b><span>errores</span></li>
       </ul>
+      {!preview.errors.length && additions + updates > 0 && <div>
+        <h3>Dónde vas a practicar</h3>
+        <ul className="notes">
+          {!!preview.counts.words && <li>Palabras · {preview.counts.words}</li>}
+          {!!preview.counts.sentences && <li>Frases en práctica libre · {preview.counts.sentences}</li>}
+          {!!preview.counts.texts && <li>Textos · {preview.counts.texts}</li>}
+          {!!preview.counts.topics && <li>Hoy → Elegir tema · {preview.counts.topics}</li>}
+        </ul>
+        {preview.counts.words + preview.counts.sentences + preview.counts.texts + preview.counts.topics > additions + updates &&
+          <p className="muted small">Las frases de una palabra también aparecen en Palabras. Se guarda una sola ficha.</p>}
+      </div>}
       {!!preview.errors.length && <div role="alert">
         <p>Corregí estos datos en el JSON para poder importar el lote.</p>
         <ul className="notes">{preview.errors.slice(0, limit).map((error, index) => <li key={index}>{error}</li>)}</ul>
@@ -183,8 +204,11 @@ export function Bank({ onExit, onPractice, onWords }: { onExit: () => void; onPr
 
     {hasMaterial && <section className="card">
       <h2>Material guardado</h2>
-      {!!(bank.sentences.length + bank.texts.length) && <button type="button" className="primary" onClick={onPractice}>Practicar mis frases y textos</button>}
-      {!!bank.words.length && <button type="button" className="secondary" onClick={onWords}>Practicar mis palabras</button>}
+      <p className="muted small">Este material ya está en las secciones de la app. Buscá cada tema en Hoy o practicá solo lo que importaste.</p>
+      {!!vocabulary && <button type="button" className="secondary" onClick={onWords}>Practicar mis palabras ({vocabulary})</button>}
+      {!!bank.sentences.length && <button type="button" className="secondary" onClick={() => onPractice('sentence')}>Practicar mis frases ({bank.sentences.length})</button>}
+      {!!bank.texts.length && <button type="button" className="secondary" onClick={() => onPractice('text')}>Practicar mis textos ({bank.texts.length})</button>}
+      {!!bank.sentences.length && !!bank.texts.length && <button type="button" className="secondary" onClick={() => onPractice()}>Mezclar frases y textos</button>}
       {BANK_SECTIONS.map((section) => bank[section].length > 0 && <details key={section} className="group">
         <summary>{BANK_LABELS[section]} <span className="aside">{bank[section].length}</span></summary>
         {bank[section].slice(0, libraryLimits[section] ?? PAGE).map((row) => <EntryDetails bank={bank} key={row.id}

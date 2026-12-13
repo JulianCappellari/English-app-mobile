@@ -1,6 +1,7 @@
+import { addConfusions } from '../domain/confusions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { wordAnswers, WORD_USAGE, type Word } from '../content/words';
-import { catalogTopic, catalogWords } from '../domain/catalog';
+import { catalogTopic, catalogWords, wordsFor } from '../domain/catalog';
 import { confusedWith } from '../domain/confusion';
 import { correct, type Correction } from '../domain/correct';
 import { exampleFor } from '../domain/examples';
@@ -19,8 +20,6 @@ import { Summary } from './Summary';
 import { Icon } from './icons';
 
 const cardKey = (word: Word, direction: Direction) => `${word.id}:${direction}`;
-const wordsFor = (words: Word[], theme: string) => theme === 'all' ? words
-  : words.filter((word) => theme === 'personal' ? !!word.personal : word.topicId === theme);
 function draw(words: Word[], direction: Direction, cards: State['words'], previous?: string): Word {
   const now = Date.now();
   const directionCards = Object.fromEntries(words.flatMap((word) => {
@@ -46,7 +45,8 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
   const themed = wordsFor(words, selectedTheme);
   const theme = themed.length ? selectedTheme : 'all';
   const chosenWords = themed.length ? themed : words;
-  const themes = [...new Set(words.map((word) => word.topicId))];
+  const imported = wordsFor(words, 'personal');
+  const themes = [...new Set([...words.map((word) => word.topicId), ...imported.map((word) => word.personal!.topicId)])];
   const [reverse, setReverse] = useState(initialDirection === 'en-es');
   const [wordId, setWordId] = useState(() => draw(chosenWords, initialDirection, state.words).id);
   const [text, setText] = useState('');
@@ -67,23 +67,24 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
 
   const direction: Direction = reverse ? 'en-es' : 'es-en';
   const word = chosenWords.find((entry) => entry.id === wordId) ?? draw(chosenWords, direction, state.words);
+  const shownTopic = word.personal && (theme === 'personal' || theme === word.personal.topicId) ? word.personal.topicId : word.topicId;
   const card = state.words[cardKey(word, direction)];
   const now = Date.now();
   const stats = wordStats(state, chosenWords, direction, now);
   const answeredToday = stats.right + stats.close + stats.wrong;
-  const usage = word.personal ? undefined : WORD_USAGE[word.en];
+  const usage = word.personal && word.id === word.personal.id ? undefined : WORD_USAGE[word.en];
   const example = usage ? { en: usage.example, es: usage.translation } : result && !word.personal ? exampleFor(word) : undefined;
 
   useEffect(() => {
     if (result) feedback.current?.focus();
   }, [result]);
 
-  const show = (nextTheme: string, nextDirection = direction, previous?: string) => {
+  const show = (nextTheme: string, nextDirection = direction, previous?: string, selected?: Word) => {
     if (!previous) contrast.current = null;
     else if (contrast.current) contrast.current.wait -= 1;
     const partner = contrast.current && contrast.current.wait <= 0 ? contrast.current.word : null;
     if (partner) contrast.current = null;
-    setWordId((partner ?? draw(wordsFor(words, nextTheme), nextDirection, state.words, previous)).id);
+    setWordId((selected ?? partner ?? draw(wordsFor(words, nextTheme), nextDirection, state.words, previous)).id);
     setComparing(!!partner);
     setConfused(null);
     setText('');
@@ -117,10 +118,11 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
     undo.current = { id, key: cardKey(word, direction), answer, previous: card, missed };
     // Solo cuenta al producir la palabra en inglés.
     const credit = outcome === 'right' && !reverse;
-    void update((latest) => ({ confused: other ? rememberPair(latest.confused, word.id, other.id) : latest.confused, lab: credit ? creditWord(latest.lab, word, answer, id, at) : addFindings(latest.lab, missed, id, at), ...recordWord(latest, cardKey(word, direction), {
+    void update((latest) => ({ confused: other ? rememberPair(latest.confused, word.id, other.id) : latest.confused,
+      confusions: other && !reverse ? addConfusions(latest.confusions, [[other.en, word.en]], at) : latest.confusions, lab: credit ? creditWord(latest.lab, word, answer, id, at) : addFindings(latest.lab, missed, id, at), ...recordWord(latest, cardKey(word, direction), {
       id, at, topicId: word.topicId, direction, outcome, channel: 'word', guided: false, review: !!card,
       focus: r.issues[0]?.type,
-    }) })).finally(() => setSaving(false));
+    }, r.verdict === 'good') })).finally(() => setSaving(false));
   }
 
   function accept() {
@@ -153,6 +155,7 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         <p className="muted">{answeredToday
           ? `Hoy: ${stats.right} bien · ${stats.close} casi · ${stats.wrong} mal`
           : 'Todavía no practicaste hoy en este sentido.'}</p>
+        {theme === 'all' && !!imported.length && <p className="muted small">Incluye {imported.length} de Mi banco.</p>}
       </header>
       <ul className="figures" aria-label="Estado de tus palabras en este sentido">
         <li><b>{stats.seen}</b><span>vistas de {chosenWords.length}</span></li>
@@ -164,8 +167,8 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         <label className="field">
           Tema
           <select disabled={saving} value={theme} onChange={(e) => { setTheme(e.target.value); show(e.target.value); }}>
-            <option value="all">Todos</option>
-            {!!state.bank.words.length && <option value="personal">Mi banco</option>}
+            <option value="all">Todos ({words.length})</option>
+            {!!imported.length && <option value="personal">Mi banco ({imported.length})</option>}
             {themes.map((t) => <option key={t} value={t}>{catalogTopic(state.bank, t)?.title ?? t}</option>)}
           </select>
         </label>
@@ -182,13 +185,17 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
         </label>
       </div>
 
+      <WordPicker key={theme} words={chosenWords} disabled={saving} onPick={(entry) => {
+        show(theme, direction, undefined, entry);
+        requestAnimationFrame(() => input.current?.focus());
+      }} />
       <section className="card prompt">
-        <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {catalogTopic(state.bank, word.topicId)?.title}</p>
+        <p className="muted small">{comparing ? 'Para comparar con la que se te cruzó' : card ? card.due <= now ? 'Repaso pendiente' : 'Repaso adelantado' : 'Palabra nueva en este sentido'} · {catalogTopic(state.bank, shownTopic)?.title}</p>
         <h2 className="word" lang={reverse ? 'en' : 'es'}>{reverse ? word.en : word.es}</h2>
         {reverse && <Listen text={word.en} />}
         {stuck && <div className="support">
           <p className="muted small">Esta se te está trabando. {reverse ? 'Mirala en una frase.' : 'Escuchala o mirá sus letras.'}</p>
-          {reverse ? example && <p lang="en">{example.en}</p> : <>
+          {reverse ? <p lang="en">{word.personal?.examples[0]?.en ?? example?.en}</p> : <>
             <p>Letras: {letters}</p>
             <Listen text={word.en} />
           </>}
@@ -238,4 +245,36 @@ export function Words({ initialDirection = 'es-en', initialTheme = 'all', onExit
       </form>
     </main>
   );
+}
+
+function WordPicker({ words, disabled, onPick }: { words: Word[]; disabled: boolean; onPick: (entry: Word) => void }) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(20);
+  const details = useRef<HTMLDetailsElement>(null);
+  const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/’/g, "'");
+  const needle = fold(query.trim());
+  const matches = needle ? words.filter((word) => [...wordAnswers(word, false), ...wordAnswers(word, true)]
+    .some((answer) => fold(answer).includes(needle))) : words;
+  return <details className="card group" ref={details}>
+    <summary>Buscar una palabra</summary>
+    <label className="search">
+      <Icon name="search" size={20} />
+      <span className="sr-only">Buscar en inglés o español</span>
+      <input type="search" value={query} placeholder="En inglés o español…" onChange={(event) => {
+        setQuery(event.target.value);
+        setLimit(20);
+      }} />
+    </label>
+    {!matches.length && <p role="status">No hay coincidencias en este tema.</p>}
+    {matches.slice(0, limit).map((word) => <button type="button" key={word.id} className="row-link" disabled={disabled}
+      onClick={() => {
+        if (details.current) details.current.open = false;
+        onPick(word);
+      }}>
+      <span lang="en">{word.en}</span>
+      {word.personal && <small className="muted">Mi banco</small>}
+      <Icon name="chevron" size={18} />
+    </button>)}
+    {matches.length > limit && <button type="button" className="secondary" onClick={() => setLimit(limit + 20)}>Mostrar más</button>}
+  </details>;
 }

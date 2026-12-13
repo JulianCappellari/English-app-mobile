@@ -13,6 +13,13 @@ import { canReview } from '../services/practice-plan';
 import { DICTATION_LEVELS, dictationLevel } from '../domain/coach';
 import { reviewForMistake, skillKey, wordStats } from '../services/progress';
 import { studyAdvice } from '../services/study-advice';
+import { calibration } from '../domain/calibration';
+import { backupDue, downloadJson, exportBackup } from '../services/backup';
+import { isoDay } from '../domain/history';
+import { buildLesson, estimateMinutes } from '../domain/lesson';
+import { levelLabel } from '../domain/placement';
+import { ENOUGH_ANSWERS, reportText, weeklyReport } from '../domain/report';
+import { speechSupported } from '../services/speech-recognition';
 import { currentStreak, dayKey, discardRescued, GOALS, initialState, loadAi, MODELS, parseBackup, rescued, saveAi, type State } from '../services/storage';
 import { FOCUS_LABELS, type Session } from './Practice';
 import { useStore } from './store';
@@ -65,6 +72,12 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
   const streak = currentStreak(state);
   const { step: suggestion, weak, direction, wordDirection, dueErrors: due, dueInDirection, hasReview } =
     useMemo(() => studyAdvice(state, Math.max(clock, Date.now())), [clock, state]);
+  const today = isoDay(clock);
+  const lesson = state.lesson?.day === today ? state.lesson : null;
+  const minutes = useMemo(() => lesson ? estimateMinutes(lesson.items.slice(lesson.done), state.attempts)
+    : estimateMinutes(buildLesson(state, clock, 1), state.attempts), [lesson, clock, state]);
+  const lessonLabel = !lesson ? `Clase de hoy · ${minutes} min`
+    : lesson.done >= lesson.items.length ? 'Clase de hoy hecha ✓' : `Seguir la clase · ${minutes} min`;
   const olderReview = hasReview ? undefined : state.mistakes.map((mistake) => reviewForMistake(state, mistake))
     .find((target) => canReview(target, state.bank));
   const follow = (step: Step) => {
@@ -75,7 +88,18 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
     else start({ mode: 'conversation' });
   };
   const catalog = catalogTopics(state.bank);
-  const found = query.trim() ? catalog.filter((t) => fold(`${t.title} ${t.group}`).includes(fold(query.trim()))) : null;
+  const needle = fold(query.trim());
+  const matchingTopics = useMemo(() => {
+    const ids = new Set<string>();
+    if (!needle) return ids;
+    for (const entries of [state.bank.words, state.bank.sentences, state.bank.texts]) {
+      for (const entry of entries) {
+        if ([...entry.en, ...entry.es].some((text) => fold(text).includes(needle))) ids.add(entry.topicId);
+      }
+    }
+    return ids;
+  }, [needle, state.bank]);
+  const found = needle ? catalog.filter((t) => matchingTopics.has(t.id) || fold(`${t.title} ${t.group}`).includes(needle)) : null;
   const topicRow = (t: (typeof catalog)[number]) => (
     <button key={t.id} type="button" className="row-link" onClick={() => start({ mode: 'topic', topicId: t.id })}>
       <span>{t.title}</span>
@@ -93,10 +117,21 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
         <Ring done={done} goal={state.goal} />
         <div>
           <h2>{!left ? 'Objetivo cumplido' : done ? `Te faltan ${left}` : 'Tu práctica de hoy'}</h2>
-          <p>Mezcla temas y vuelve más seguido sobre lo que te cuesta.</p>
+          <p>Repaso, la regla del día, práctica, tu propia frase y oído.</p>
         </div>
-        <button type="button" className="primary" onClick={() => start({ mode: 'mix' })}>Practicar</button>
+        <button type="button" className="primary" onClick={() => start({ mode: 'lesson' })}>{lessonLabel}</button>
+        <button type="button" className="secondary" onClick={() => start({ mode: 'mix' })}>Practicar libre</button>
       </section>
+
+      {backupDue(state, clock) && (
+        <section className="card">
+          <h2>Guardá una copia</h2>
+          <p className="muted small">Tu progreso vive solo en este teléfono.</p>
+          <button type="button" className="secondary" onClick={() => void exportBackup(state).then((ok) => {
+            if (ok) void update((latest) => ({ backup: { at: Date.now(), answered: latest.answered } }));
+          })}>Exportar respaldo</button>
+        </section>
+      )}
 
       <div className="segmented three" role="group" aria-label="Sentido de la traducción">
         {WAYS.map(([id, label, name]) => (
@@ -130,6 +165,15 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
 
       {state.exam && <ExamCard start={start} openWords={openWords} now={clock} />}
 
+      <button type="button" className="action" onClick={() => start({ mode: 'grammar' })}>
+        <Icon name="text" size={26} />
+        <span>Gramática<small>Reglas, errores típicos y práctica</small></span>
+        <Icon name="chevron" size={18} />
+      </button>
+
+      <details className="card group">
+      <summary>Más formas de practicar</summary>
+      <div className="stack">
       {!!workshopTasks(state.mistakes, state.workshop, clock, 1).length && (
         <button type="button" className="action" onClick={() => start({ mode: 'workshop' })}>
           <Icon name="pen" size={26} />
@@ -164,11 +208,23 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
         </button>
       </div>
 
+      <button type="button" className="action" onClick={() => start({ mode: 'writing' })}>
+        <Icon name="pen" size={26} />
+        <span>Redacción<small>Correo, reseña u opinión de 80 a 140 palabras</small></span>
+        <Icon name="chevron" size={18} />
+      </button>
+      <button type="button" className="action" onClick={() => start({ mode: 'reading' })}>
+        <Icon name="text" size={26} />
+        <span>Comprensión<small>Leé o escuchá y respondé</small></span>
+        <Icon name="chevron" size={18} />
+      </button>
       <button type="button" className="action" onClick={() => start({ mode: 'bank' })}>
         <Icon name="words" size={26} />
         <span>Mi banco<small>Importá palabras, frases, textos y temas</small></span>
         <Icon name="chevron" size={18} />
       </button>
+      </div>
+      </details>
 
       {!!weak.length && (
         <>
@@ -185,8 +241,8 @@ export function Home({ start, openWords }: { start: (s: Session) => void; openWo
       <h2>Elegir tema</h2>
       <label className="search">
         <Icon name="search" size={20} />
-        <span className="sr-only">Buscar tema</span>
-        <input type="search" value={query} placeholder="Buscar tema…" onChange={(event) => setQuery(event.target.value)} />
+        <span className="sr-only">Buscar tema o material importado</span>
+        <input type="search" value={query} placeholder="Buscar tema o material importado…" onChange={(event) => setQuery(event.target.value)} />
       </label>
       {found ? (
         <div className="card" aria-live="polite">
@@ -261,6 +317,8 @@ export function Progress({ start }: { start: (s: Session) => void }) {
   const memory = recallPace(state.attempts);
   const errors = errorTrends(state.days, Date.now());
   const history = recentDays(state.days);
+  const calibrated = calibration(state.attempts.filter((attempt) => attempt.channel === 'keyboard' || attempt.channel === 'hand'));
+  const report = weeklyReport(state, Date.now(), (id) => catalogTopic(state.bank, id)?.title ?? id);
   const tested = state.attempts.filter((attempt) => attempt.predicted !== undefined && attempt.outcome !== 'unscored');
   const expected = Math.round(tested.reduce((sum, attempt) => sum + attempt.predicted!, 0) / (tested.length || 1) * 100);
   const got = Math.round(tested.filter((attempt) => attempt.outcome === 'right').length / (tested.length || 1) * 100);
@@ -270,6 +328,43 @@ export function Progress({ start }: { start: (s: Session) => void }) {
         <h1 tabIndex={-1}>Progreso</h1>
         <p className="muted">{state.answered} respuestas en total</p>
       </header>
+
+      <section className="card">
+        <h2>Tu nivel</h2>
+        {state.placement
+          ? <p>Estimado: <b>{levelLabel(state.placement)}</b> <span className="muted small">(prueba del {new Date(state.placement.at).toLocaleDateString('es-AR')})</span></p>
+          : <p className="muted">Todavía no hiciste la prueba de nivel.</p>}
+        <button type="button" className="secondary" onClick={() => start({ mode: 'placement' })}>{state.placement ? 'Repetir la prueba' : 'Hacer la prueba'}</button>
+      </section>
+
+      <section className="card">
+        <h2>Tu semana</h2>
+        <p>{report.answered} respuestas <span className="muted">(la anterior, {report.previous})</span></p>
+        {report.answered < ENOUGH_ANSWERS && <p className="muted small">Con {ENOUGH_ANSWERS} respuestas o más en la semana aparecen los porcentajes.</p>}
+        <ul className="notes">
+          {report.right !== undefined && <li>Aciertos: <b>{report.right} %</b></li>}
+          {report.alone !== undefined && <li>Sin pista ni traductor: <b>{report.alone} %</b></li>}
+          {report.error && <li>Error principal: <b>{report.error.label}</b> ({report.error.count}{report.error.change ? `, ${report.error.change} que antes` : ''})</li>}
+          {!!report.confusions.length && <li>Confusiones: {report.confusions.map((c) => `«${c.got}» por «${c.expected}»`).join(' · ')}</li>}
+          {!!report.learnedWords && <li>Palabras afianzadas repasadas: {report.learnedWords}</li>}
+          {!!report.mastered.length && <li>Dominaste: {report.mastered.join(', ')}</li>}
+          {!!report.up.length && <li>Mejoró: {report.up.join(', ')}</li>}
+          {!!report.down.length && <li>Bajó: {report.down.join(', ')}</li>}
+          {report.focus && <li>Para la próxima semana: <b>{report.focus}</b></li>}
+        </ul>
+        <button type="button" className="secondary" onClick={() => {
+          const text = reportText(report);
+          void (navigator.share ? navigator.share({ text }) : navigator.clipboard.writeText(text)).catch(() => {});
+        }}>Compartir con un profesor</button>
+      </section>
+
+      {calibrated.n >= 30 && <details className="card">
+        <summary>¿Acierta el algoritmo?<span className="aside">{calibrated.n} frases</span></summary>
+        <p className="muted small">Puntaje de Brier: {calibrated.brier!.toFixed(2)} (0 es perfecto; 0,25 es adivinar).</p>
+        <ul className="notes">{calibrated.bins.map((bin) => <li key={bin.from}>
+          Esperaba {Math.round(bin.expected * 100)} %, acertaste {Math.round(bin.real * 100)} % ({bin.n})
+        </li>)}</ul>
+      </details>}
 
       {!!words.length && <section className="card">
         <h2>Palabras</h2>
@@ -381,13 +476,6 @@ export function Settings() {
     if (!saveAi(next)) setMessage('No se pudo guardar la configuración de IA.');
   };
 
-  function download(content: string, name: string) {
-    const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: name });
-    a.click();
-    // Algunos teléfonos empiezan la descarga un instante después del clic.
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
 
   async function importData(file?: File) {
     if (!file) return;
@@ -492,6 +580,15 @@ export function Settings() {
         {config.key && <button type="button" className="secondary" onClick={() => setAi({ ...config, key: '', remember: false })}>Quitar clave</button>}
       </section>
 
+      {speechSupported() && <section className="card">
+        <h2>Responder hablando</h2>
+        <label className="check-field">
+          <input type="checkbox" checked={state.speech} onChange={(event) => { const speech = event.target.checked; void update(() => ({ speech })); }} />
+          Activar el micrófono en las conversaciones
+        </label>
+        <p className="muted small">El audio sale del teléfono: lo convierte en texto el servicio de voz del navegador (Google en Chrome, Apple en Safari). La app no lo guarda.</p>
+      </section>}
+
       <details className="card">
         <summary>Cómo leer la pronunciación</summary>
         <ul className="notes">
@@ -509,11 +606,15 @@ export function Settings() {
       <section className="card">
         <h2>Tus datos</h2>
         <p className="muted small">{offlineReady ? 'Práctica local disponible sin conexión.' : 'La práctica sin conexión estará lista cuando se cargue la versión instalada.'}</p>
-        <button type="button" className="secondary" onClick={() => download(JSON.stringify(state), 'cuaderno-respaldo.json')}>Exportar respaldo</button>
+        <button type="button" className="secondary" onClick={() => void exportBackup(state).then((ok) => {
+          if (ok) void update((latest) => ({ backup: { at: Date.now(), answered: latest.answered } }));
+        })}>Exportar respaldo</button>
+        {!!state.flagged.length && <p className="muted small">{state.flagged.length} {state.flagged.length === 1 ? 'frase marcada' : 'frases marcadas'} como «suena rara»: van incluidas en el respaldo.{' '}
+          <button type="button" className="chip" onClick={() => void update(() => ({ flagged: [] }))}>Volver a usarlas</button></p>}
         {rescue && <div className="card">
           <p>Se guardó una copia de datos que la app no pudo leer por completo. Descargala antes de descartarla.</p>
           <div className="row">
-            <button type="button" className="secondary" onClick={() => download(rescue, 'cuaderno-rescate.json')}>Descargar copia</button>
+            <button type="button" className="secondary" onClick={() => downloadJson(rescue, 'cuaderno-rescate.json')}>Descargar copia</button>
             <button type="button" className="secondary danger" onClick={() => { discardRescued(); setRescue(null); }}>Descartar copia</button>
           </div>
         </div>}

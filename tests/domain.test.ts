@@ -192,7 +192,8 @@ describe('corrector', () => {
   });
   it('explica errores típicos', () => {
     const r = correct("I'm understanding you", ['I understand you.'], 'en');
-    expect(r.advice.length).toBe(0);
+    // La contracción es la misma construcción que «I am understanding».
+    expect(r.advice.length).toBeGreaterThan(0);
     expect(correct('I am understanding you', ['I understand you.'], 'en').advice[0]).toContain('verbos de estado');
   });
   it('respuesta vacía o sin relación es incorrecta', () => {

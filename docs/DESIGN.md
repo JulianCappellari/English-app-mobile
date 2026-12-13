@@ -23,7 +23,7 @@ Cada color tiene una sola función. Definidos en `src/styles.css`, con versión 
 - Botones con borde inferior que se hunde al tocarlos.
 - Íconos de trazo propios (`src/ui/icons.tsx`).
 - Objetivos táctiles de 44 px o más; movimiento mínimo y desactivable.
-- Inicio: primero la práctica del día; después errores, conversaciones y modos; al final, temas con buscador.
+- Inicio: primero la clase del día (la práctica libre queda como botón secundario); después lo que conviene, errores y gramática; el resto en «Más formas de practicar»; al final, temas con buscador.
 - Tras corregir: veredicto, respuesta modelo y pronunciación, antes de las opciones secundarias.
 
 ## Descartado

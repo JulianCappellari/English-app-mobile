@@ -139,3 +139,7 @@ export function nextExercise(topicId: string, seen: ReadonlySet<string>, seed: n
 }
 
 export const TOPIC_IDS = TOPICS.map((t) => t.id);
+
+/** Sólo temas que pueden entregar frases, sin temas de teoría, palabras o textos solos. */
+export const sentenceTopicIds = (bank: PersonalBank) =>
+  [...new Set([...TOPIC_IDS, ...bank.sentences.map((entry) => entry.topicId)])];

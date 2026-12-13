@@ -32,7 +32,7 @@ function entryFor(form: string): Word | undefined {
 export function confusedPairs(issues: readonly Issue[]): [used: Word, wanted: Word][] {
   const pairs = new Map<string, [Word, Word]>();
   for (const { type, got, expected } of issues) {
-    if (type !== 'word' || !got || !expected) continue;
+    if ((type !== 'word' && type !== 'meaning') || !got || !expected) continue;
     const used = entryFor(got), wanted = entryFor(expected);
     if (used && wanted && used.en !== wanted.en) pairs.set(`${used.en}/${wanted.en}`, [used, wanted]);
   }

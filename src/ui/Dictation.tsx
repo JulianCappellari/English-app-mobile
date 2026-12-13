@@ -13,7 +13,8 @@ function draw(state: State, previousId?: string) {
   return { ...planDictation(state, Math.floor(Math.random() * 2 ** 31), Date.now(), previousId), id: newAttemptId() };
 }
 
-export function Dictation({ onExit }: { onExit: () => void }) {
+/** Con `onNext` hace un solo dictado (dentro de la clase). */
+export function Dictation({ onExit, onNext }: { onExit: () => void; onNext?: () => void }) {
   const { state, update } = useStore();
   const [turn, setTurn] = useState(() => draw(state));
   const [text, setText] = useState('');
@@ -63,7 +64,7 @@ export function Dictation({ onExit }: { onExit: () => void }) {
       </section>
       <form onSubmit={(event) => { event.preventDefault(); if (text.trim()) check(text); }}>
         <label className="sr-only" htmlFor="dictation">Lo que escuchaste</label>
-        <textarea id="dictation" className="paper" rows={3} value={text} readOnly={!!result} lang="en" maxLength={500}
+        <textarea id="dictation" className="paper" rows={3} value={text} readOnly={!!result} lang="en" maxLength={600}
           spellCheck={false} autoCorrect="off" autoComplete="off" onChange={(event) => setText(event.target.value)} />
         {!result && <div className="row">
           <button type="submit" className="primary" disabled={!text.trim()}>Corregir</button>
@@ -73,14 +74,16 @@ export function Dictation({ onExit }: { onExit: () => void }) {
       {result && <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
         <RedPen correction={result} />
         <p className="card model" lang="en">{source}</p>
-        <Pronounce text={source} pastRead={exercise.pastRead} />
+        <Pronounce text={source} pastRead={exercise.pastRead} guide={exercise.personal?.pronunciation} />
         <button type="button" className="primary" disabled={saving} onClick={() => {
+          if (onNext) return onNext();
           recorded.current = false;
           setTurn(draw(state, exercise.id));
           setText('');
           setResult(null);
-        }}>Siguiente dictado</button>
+        }}>{onNext ? 'Seguir' : 'Siguiente dictado'}</button>
       </div>}
-    </> : <p className="card">El dictado necesita una voz de inglés del navegador. Podés volver a la práctica escrita.</p>}
+    </> : <><p className="card">El dictado necesita una voz de inglés del navegador. Podés volver a la práctica escrita.</p>
+      {onNext && <button type="button" className="primary" onClick={onNext}>Seguir</button>}</>}
   </main>;
 }

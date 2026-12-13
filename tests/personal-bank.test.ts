@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BANK_EXAMPLE } from '../src/content/bank-example';
 import { WORDS, wordAnswers } from '../src/content/words';
-import { personalExercise, promptSeen, textsFor } from '../src/domain/bank';
-import { catalogTopic, catalogWords } from '../src/domain/catalog';
+import { personalExercise, promptSeen, sentenceTopicIds, textsFor, TOPIC_IDS } from '../src/domain/bank';
+import { catalogTopic, catalogWords, wordsFor } from '../src/domain/catalog';
 import { correct } from '../src/domain/correct';
 import { emptyBank, matchingCorrection, readBank } from '../src/domain/personal-bank';
 import { mergeBank } from '../src/services/bank-import';
-import { canReview, planPractice } from '../src/services/practice-plan';
+import { canReview, planDictation, planPractice } from '../src/services/practice-plan';
 import { recordTranslation, recordWord, reviewForMistake, wordStats } from '../src/services/progress';
 import { initialState, parseBackup, sanitize, type Attempt, type State } from '../src/services/storage';
 import { studyAdvice } from '../src/services/study-advice';
@@ -68,6 +68,59 @@ describe('formato de Mi banco', () => {
 });
 
 describe('importación y práctica', () => {
+  it('incorpora frases de una palabra de lotes viejos al vocabulario sin alterar el lote', () => {
+    const bank = prepare();
+    const model = { ...bank.words[0], id: 'mi-gonna', en: ['Gonna...', 'going to'], es: ['ir a'], corrections: [] };
+    bank.sentences.push(model, { ...model, id: 'mi-larga', en: ['Go!'], es: ['a'.repeat(81)] });
+    const snapshot = JSON.stringify(bank);
+    const words = catalogWords(ROUNDTRIP({ ...initialState(), bank }).bank);
+    expect(wordsFor(words, 'personal').map((word) => word.id)).toEqual([bank.words[0].id, model.id]);
+    expect(wordsFor(words, model.topicId)).toEqual(wordsFor(words, 'personal'));
+    expect(wordAnswers(words.at(-1)!, false)).toContain('going to');
+    const next = mergeBank(bank, { ...emptyBank(), words: [{ ...model, id: 'mi-otra' }] });
+    expect(next.changes[0].status).toBe('duplicate');
+    expect(JSON.stringify(next.bank)).toBe(snapshot);
+    expect(JSON.stringify(bank)).toBe(snapshot);
+  });
+
+  it('comparte la ficha existente entre temas y conserva las acepciones diferentes', () => {
+    const bank = prepare();
+    const original = WORDS.find((word) => word.en === 'actually')!;
+    const entry = { ...bank.sentences[0], en: ['Actually...'], es: ['En realidad...'], corrections: [] };
+    bank.sentences = [entry, { ...entry, id: 'mi-otra-acepcion', es: ['De hecho'] }];
+    const words = catalogWords(bank);
+    expect(words.filter((word) => word.id === original.id)).toHaveLength(1);
+    expect(wordsFor(words, original.topicId).some((w) => w.id === original.id)).toBe(true);
+    expect(wordsFor(words, entry.topicId).map((w) => w.id)).toContain(original.id);
+    expect(wordsFor(words, 'personal')).toHaveLength(3);
+    expect(wordAnswers(words.find((w) => w.id === original.id)!, true)).toContain('en realidad');
+    expect(original.personal).toBeUndefined();
+  });
+
+  it('separa las prácticas de frases y textos por tema incluso si hay repasos pendientes', () => {
+    const bank = prepare();
+    const { topicId, id } = bank.texts[0];
+    bank.sentences.push({ ...bank.sentences[0], topicId: 'u1', id: 'mi-distinta', en: ['Another sentence.'] });
+    const state = { ...initialState(), bank, retries: [{ topicId, patternId: topicId + '.' + id, after: 0 }] };
+    const only = { mode: 'personal', topicId } as const;
+    expect(planPractice(state, { ...only, kind: 'text' }, NOW, 2)).toMatchObject({ purpose: 'review', exercise: { id } });
+    expect(planPractice(state, { ...only, kind: 'sentence' }, NOW, 2)?.exercise.id).toBe(bank.sentences[0].id);
+    expect(planPractice(state, { ...only, kind: 'text', topicId: 'u1' }, NOW, 2)).toBeNull();
+  });
+
+  it('incluye temas con frases en dictado y conserva la guía al repasar', () => {
+    const bank = prepare();
+    const sentence = { ...bank.sentences[0], en: ['Could you bring this up tomorrow?'] };
+    bank.sentences = [sentence];
+    const state = { ...initialState(), bank };
+    expect(sentenceTopicIds({ ...bank, sentences: [] })).toEqual(TOPIC_IDS);
+    const turn = planDictation(state, TOPIC_IDS.length, NOW);
+    expect(turn.exercise.personal).toEqual(sentence);
+    const due = { id: sentence.id, patternId: turn.exercise.patternId, topicId: sentence.topicId, en: sentence.en[0], stage: 0, dueAt: NOW };
+    const restored = ROUNDTRIP({ ...state, listening: [due] });
+    expect(planDictation(restored, 2, NOW)).toMatchObject({ review: true, exercise: { personal: sentence } });
+  });
+
   it('omite el mismo lote y los pares duplicados con ID, mayúsculas o puntuación distintos', () => {
     const bank = prepare();
     const copy = { ...bank.words[0], id: 'mi-copia', en: [' BRING UP. '], es: ['  SACAR un tema!'] };

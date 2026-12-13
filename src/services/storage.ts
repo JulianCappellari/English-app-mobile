@@ -7,6 +7,9 @@ import { EXAM_MINUTES, type Exam } from '../domain/exam-plan';
 import { MAX_DAYS, type DayLog, type Days } from '../domain/history';
 import { MAX_PAIRS, type Pair } from '../domain/personal-contrasts';
 import type { Solved } from '../domain/workshop';
+import { MAX_CONFUSIONS, type Confusion, type Confusions } from '../domain/confusions';
+import { LESSON_KINDS, MAX_LESSON_ITEMS, type Lesson } from '../domain/lesson-types';
+import type { Placement } from '../domain/placement';
 import type { Heard, Outcome, Retry, Skill, WordCard } from '../domain/scheduler';
 import type { Direction } from '../domain/types';
 import { emptyBank, isPersonalId, readBank, type PersonalBank } from '../domain/personal-bank';
@@ -80,7 +83,25 @@ export interface State {
   workshop: Record<string, Solved>;
   /** Pares de palabras del vocabulario que cruzaste. */
   confused: Pair[];
+  /** Qué escribís en lugar de qué, también en oraciones. */
+  confusions: Confusions;
+  /** Ya pasó la bienvenida. */
+  onboarded: boolean;
+  placement: Placement | null;
+  /** Última copia exportada. */
+  backup: { at: number; answered: number };
+  /** La clase del día, para retomarla. */
+  lesson: Lesson | null;
+  /** Permiso para reconocer voz (el audio lo procesa el navegador, fuera del teléfono). */
+  speech: boolean;
+  /** Consignas marcadas como «suena rara». */
+  flagged: string[];
+  /** Cada repaso de palabra: tarjeta, momento, nota y días desde el anterior. Sirve para ajustar FSRS más adelante. */
+  revlog: Review[];
 }
+
+export type Review = [card: string, at: number, grade: 1 | 3, elapsedDays: number];
+export const MAX_REVLOG = 5000;
 
 export const STORAGE_KEY = 'cuaderno.v1';
 export const GOALS = [5, 10, 15, 25, 40];
@@ -89,6 +110,7 @@ export const initialState = (): State => ({
   version: 1, direction: 'en-es', entryMode: 'keyboard', goal: 15, answered: 0, seen: [], skills: {}, directionSkills: {}, retries: [], words: {},
   mistakes: [], attempts: [], listening: [], accepted: {}, streak: { day: '', count: 0 }, today: { day: '', count: 0 },
   lab: emptyLab(), bank: emptyBank(), days: {}, structures: {}, contrasts: {}, exam: null, workshop: {}, confused: [],
+  confusions: {}, onboarded: false, placement: null, backup: { at: 0, answered: 0 }, lesson: null, speech: false, flagged: [], revlog: [],
 });
 
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -142,6 +164,16 @@ const isPair = (x: unknown): x is Pair => Array.isArray(x) && x.length === 2 && 
 const isHeard = (x: unknown, isTopic: KnownTopic): x is Heard => isObject(x) && isString(x.id, 40) && !!x.id && isTopic(x.topicId) &&
   pattern(x.patternId, x.topicId) && isString(x.en, 600) && !!x.en && (x.pastRead === undefined || typeof x.pastRead === 'boolean') &&
   count(x.stage) && x.stage <= 2 && timestamp(x.dueAt);
+const isConfusion = (x: unknown): x is Confusion => isObject(x) && nonnegative(x.n) && timestamp(x.at);
+const isPlacement = (x: unknown): x is Placement | null => x === null || (isObject(x) && typeof x.theta === 'number' && Math.abs(x.theta) <= 3 &&
+  nonnegative(x.se) && x.se <= 3 && timestamp(x.at));
+const isBackup = (x: unknown): x is State['backup'] => isObject(x) && timestamp(x.at) && count(x.answered);
+const isBoolean = (x: unknown): x is boolean => typeof x === 'boolean';
+const isLesson = (x: unknown): x is Lesson | null => x === null || (isObject(x) && typeof x.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(x.day) &&
+  count(x.done) && Array.isArray(x.items) && x.items.length <= MAX_LESSON_ITEMS && x.items.every((item) => isObject(item) &&
+    LESSON_KINDS.some((kind) => kind === item.kind) && isString(item.ref, 160) && isString(item.why, 200)));
+const isReview = (x: unknown): x is Review => Array.isArray(x) && x.length === 4 && isString(x[0], 140) && timestamp(x[1]) &&
+  (x[2] === 1 || x[2] === 3) && nonnegative(x[3]);
 const isAccepted = (x: unknown): x is string[] => Array.isArray(x) && x.every((value) => isString(value, 1500) && !!value.trim());
 const isSeen = (x: unknown): x is string => typeof x === 'string' &&
   ((x.length <= 36 && /^(?:(?:en-es|es-en|dictation):[a-z0-9]+:)?[a-z0-9]+$/.test(x)) ||
@@ -151,7 +183,8 @@ const isWordKey = (id: string) => (/^v-[a-z0-9]+:[^:]+(?::(?:es-en|en-es))?$/.te
   (/(?:^mi-).+:(?:es-en|en-es)$/.test(id) && isPersonalId(id.slice(0, -6)));
 
 /** Campos que los respaldos anteriores no traen. */
-const ADDED_LATER = new Set<keyof State>(['attempts', 'listening', 'directionSkills', 'entryMode', 'days', 'structures', 'contrasts', 'exam', 'workshop', 'confused']);
+const ADDED_LATER = new Set<keyof State>(['attempts', 'listening', 'directionSkills', 'entryMode', 'days', 'structures', 'contrasts', 'exam', 'workshop', 'confused',
+  'confusions', 'onboarded', 'placement', 'backup', 'lesson', 'speech', 'flagged', 'revlog']);
 
 function decode(raw: unknown, strict: boolean): State {
   const base = initialState();
@@ -226,6 +259,15 @@ function decode(raw: unknown, strict: boolean): State {
     exam: scalar('exam', isExam, null),
     workshop: map('workshop', isSolved, (id) => id.length > 0 && id.length <= 80),
     confused: list('confused', isPair).slice(0, MAX_PAIRS),
+    confusions: Object.fromEntries(Object.entries(map('confusions', isConfusion, (id) => id.length <= 80 && id.includes('>'))).slice(0, MAX_CONFUSIONS)),
+    // Quien ya venía usando la app no necesita la bienvenida.
+    onboarded: scalar('onboarded', isBoolean, typeof raw.answered === 'number' && raw.answered > 0),
+    placement: scalar('placement', isPlacement, null),
+    backup: scalar('backup', isBackup, base.backup),
+    lesson: scalar('lesson', isLesson, null),
+    speech: scalar('speech', isBoolean, false),
+    flagged: list('flagged', (value): value is string => isString(value, 80) && !!value).slice(-100),
+    revlog: list('revlog', isReview).slice(-MAX_REVLOG),
   };
 }
 

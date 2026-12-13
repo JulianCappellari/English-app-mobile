@@ -35,10 +35,11 @@ export const mastery = (s?: Skill) => (s ? (s.hits + 1) / (s.hits + s.misses + 2
 export const retention = (s: Skill | undefined, now: number) =>
   s ? 0.5 + (mastery(s) - 0.5) * Math.exp(-Math.max(0, now - s.lastAt) / (90 * DAY)) : 0;
 
-export function updateSkill(skill: Skill | undefined, outcome: Outcome, now: number): Skill {
+/** `weight` es cuánto prueba esta respuesta: menos si hubo pista o la acababas de ver. */
+export function updateSkill(skill: Skill | undefined, outcome: Outcome, now: number, weight = 1): Skill {
   const s = skill ?? { hits: 0, misses: 0, seen: 0, lastAt: 0 };
   const gain = outcome === 'right' ? 1 : outcome === 'close' ? 0.5 : 0;
-  return { hits: s.hits * DECAY + gain, misses: s.misses * DECAY + (1 - gain), seen: s.seen + 1, lastAt: now };
+  return { hits: s.hits * DECAY + gain * weight, misses: s.misses * DECAY + (1 - gain) * weight, seen: s.seen + 1, lastAt: now };
 }
 
 /** Cambia un acierto pleno a práctica con ayuda sin volver a contar el intento. */
@@ -109,15 +110,17 @@ export function expectedRecall(card: WordCard, now: number): number {
 export const isStuck = (card: WordCard | undefined) => !!card && (card.lapses ?? 0) >= 4 && card.reps === 0;
 
 /** Repetición espaciada de palabras sueltas con FSRS. Lo que no salió vuelve a los diez minutos. */
-export function reviewWord(card: WordCard | undefined, outcome: Outcome, now: number, pace = 1): WordCard {
+export function reviewWord(card: WordCard | undefined, outcome: Outcome, now: number, pace = 1, minor = false): WordCard {
   const c = card ?? { ease: 2.5, interval: 0, reps: 0, due: 0 };
-  const grade: Grade = outcome === 'right' ? 3 : outcome === 'close' ? 2 : 1;
+  // Un «casi» solo por tilde o tipeo cuenta como recordado; si falló otra cosa, no se acordaba.
+  const passed = outcome === 'right' || (outcome === 'close' && minor);
+  const grade: Grade = passed ? 3 : 1;
   const before = card && memoryOf(card);
   const memory = before ? nextMemory(before, grade, (now - before.last) / DAY) : firstReview(grade);
   const next = { ...c, ...memory, last: now };
-  const ease = Math.min(3, Math.max(1.3, c.ease + (grade === 3 ? 0.05 : grade === 2 ? -0.1 : -0.2)));
+  const ease = Math.min(3, Math.max(1.3, c.ease + (passed ? 0.05 : outcome === 'close' ? -0.1 : -0.2)));
   if (outcome === 'wrong') return { ...next, ease, interval: 0, reps: 0, lapses: (c.lapses ?? 0) + 1, due: now + 10 * 60_000 };
-  if (outcome === 'close') return { ...next, ease, due: now + 10 * 60_000 };
+  if (!passed) return { ...next, ease, due: now + 10 * 60_000 };
   // El primer acierto se confirma al día siguiente; desde ahí el plazo lo marca FSRS. El ritmo personal estira o acorta, pero un acierto nunca deja el plazo igual o menor.
   const interval = c.reps === 0 ? 1 : Math.min(365, Math.max(c.interval + 1, Math.round(memory.stability * pace)));
   return { ...next, ease, interval, reps: c.reps + 1, due: now + interval * DAY };

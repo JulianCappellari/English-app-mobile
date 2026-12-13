@@ -5,17 +5,24 @@ import { Workshop } from './ui/Workshop';
 import { createRoot } from 'react-dom/client';
 import { Practice, type Session } from './ui/Practice';
 import { Dictation } from './ui/Dictation';
-import { Exam } from './ui/Exam';
 import { Home, Progress, Settings } from './ui/Screens';
-import { Import } from './ui/lab/Import';
 import { LabScreen } from './ui/lab/Lab';
 import { LabSession } from './ui/lab/Session';
 import { ConversationHub } from './ui/ConversationHub';
 import { StoreProvider } from './ui/store';
 import { Words } from './ui/Words';
-import { Bank } from './ui/Bank';
+import { Lesson } from './ui/Lesson';
+import { useStore } from './ui/store';
 import { Icon } from './ui/icons';
 import type { Direction } from './domain/types';
+import { Exam } from './ui/Exam';
+import { Grammar } from './ui/Grammar';
+import { Reading } from './ui/Reading';
+import { Writing } from './ui/Writing';
+import { Welcome } from './ui/Welcome';
+import { Placement } from './ui/Placement';
+import { Import } from './ui/lab/Import';
+import { Bank } from './ui/Bank';
 import './styles.css';
 
 const TABS = [
@@ -47,6 +54,7 @@ class Recovery extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 function App() {
+  const { state } = useStore();
   const [tab, setTab] = useState<Tab>('home');
   const [wordDirection, setWordDirection] = useState<Direction>('es-en');
   const [stack, setStack] = useState<{ id: number; session: Session }[]>([]);
@@ -76,6 +84,12 @@ function App() {
   const layers = stack.map(({ id }) => <BackLayer key={id} close={exit} />);
   const screen = (content: ReactNode) => <>{layers}<div key={stack.at(-1)?.id ?? 'tabs'} className="layer">{content}</div></>;
 
+  if (!state.onboarded) return <Welcome />;
+  if (session?.mode === 'lesson') return screen(<Lesson onExit={exit} />);
+  if (session?.mode === 'grammar') return screen(<Grammar onExit={exit} />);
+  if (session?.mode === 'placement') return screen(<Placement onExit={exit} />);
+  if (session?.mode === 'reading') return screen(<Reading onExit={exit} />);
+  if (session?.mode === 'writing') return screen(<Writing onExit={exit} />);
   if (session?.mode === 'conversation') return screen(<ConversationHub onExit={exit} />);
   if (session?.mode === 'workshop') return screen(<Workshop onExit={exit} />);
   if (session?.mode === 'contrasts') return screen(<Contrasts onExit={exit} />);
@@ -84,7 +98,7 @@ function App() {
   if (session?.mode === 'lab') return screen(<LabSession kind={session.kind} itemId={session.itemId} onExit={exit} />);
   if (session?.mode === 'import') return screen(<Import onExit={exit} />);
   if (session?.mode === 'bank') return screen(<Bank onExit={exit}
-    onPractice={() => start({ mode: 'personal' })} onWords={() => start({ mode: 'word-session', theme: 'personal' })} />);
+    onPractice={(kind) => start({ mode: 'personal', kind })} onWords={() => start({ mode: 'word-session', theme: 'personal' })} />);
   if (session?.mode === 'word-session') return screen(<Words onExit={exit} initialDirection={session.direction} initialTheme={session.theme} />);
   if (session) return screen(<Practice session={session} onExit={exit}
     onWords={(theme) => start({ mode: 'word-session', theme })} />);

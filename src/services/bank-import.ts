@@ -1,6 +1,7 @@
 import { TOPICS } from '../content/topics';
 import { WORDS, wordAnswers } from '../content/words';
 import { curatedFor, textsFor, TOPIC_IDS } from '../domain/bank';
+import { catalogWords } from '../domain/catalog';
 import { BANK_FILE_LIMIT, BANK_ROW_LIMIT, BANK_SECTIONS, bankKey, entryKey, type PersonalBank, type PersonalEntry } from '../domain/personal-bank';
 
 export interface BankChange {
@@ -58,7 +59,12 @@ export function mergeBank(current: PersonalBank, incoming: PersonalBank) {
   }
 
   const keysFor = (entries: PersonalEntry[]) => new Map(entries.flatMap((entry) => entryKeys(entry).map((key) => [key, entry.id] as const)));
-  const wordKeys = keysFor(bank.words);
+  // No desplazar el progreso de una expresión que ya se practica como palabra
+  // si otro lote la vuelve a presentar con un ID de vocabulario distinto.
+  const updates = new Map(incoming.sentences.map((entry) => [entry.id, entry]));
+  const existingSentences = current.sentences.map((entry) => updates.get(entry.id) ?? entry);
+  const vocabulary = catalogWords({ ...current, sentences: existingSentences });
+  const wordKeys = keysFor(vocabulary.flatMap((word) => word.personal ? [word.personal] : []));
   const exerciseKeys = keysFor([...bank.sentences, ...bank.texts]);
   const source = official ??= officialIndex();
   for (const section of ['words', 'sentences', 'texts'] as const) {
